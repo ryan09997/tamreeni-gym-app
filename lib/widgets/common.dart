@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 
 import '../anim/body_map.dart';
 import '../anim/exercise_video.dart';
-import '../core/video.dart';
 import '../data/library.dart';
 import '../data/db.dart';
 import '../data/seed.dart' show painRegionsAr;
@@ -407,16 +406,13 @@ Future<void> showExerciseSheet(BuildContext context, AppDb db, Exercise e) {
           controller: scroll,
           padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(ctx).viewInsets.bottom),
           children: [
-            ExerciseVideo(exercise: e, height: 240),
+            ExerciseVideo(exercise: e, height: 240, db: db),
             const SizedBox(height: 12),
             BigButton(
-              label: inAppVideoSupported ? 'افتح المقطع في يوتيوب بالصوت' : 'شاهد طريقة الأداء بالفيديو',
-              icon: Icons.play_circle_fill_rounded,
-              secondary: inAppVideoSupported,
-              onPressed: () async {
-                final ok = await openExerciseVideo(e);
-                if (!ok && ctx.mounted) toast(ctx, 'ما قدرت أفتح يوتيوب. تأكد من الإنترنت.');
-              },
+              label: 'شاهد مقطع يوتيوب بالصوت',
+              icon: Icons.smart_display_rounded,
+              secondary: true,
+              onPressed: () => openVideoPage(ctx, e, db: db),
             ),
             const SizedBox(height: 14),
             Row(children: [
@@ -538,23 +534,8 @@ Future<void> showExerciseSheet(BuildContext context, AppDb db, Exercise e) {
                 icon: const Icon(Icons.link),
                 label: Text(e.videoUrl == null || e.videoUrl!.isEmpty ? 'ثبّت مقطعًا تفضّله لهذه الحركة' : 'غيّر المقطع المثبّت'),
                 onPressed: () async {
-                  final ctrl = TextEditingController(text: e.videoUrl ?? '');
-                  final url = await showDialog<String>(
-                    context: ctx,
-                    builder: (d) => AlertDialog(
-                      title: const Text('رابط المقطع (YouTube أو غيره)'),
-                      content: TextField(
-                          controller: ctrl, textDirection: TextDirection.ltr, keyboardType: TextInputType.url),
-                      actions: [
-                        TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-                        FilledButton(onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: const Text('حفظ')),
-                      ],
-                    ),
-                  );
-                  if (url != null) {
-                    await db.setVideoUrl(e.id, url.isEmpty ? null : url);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                  }
+                  final url = await askVideoUrl(ctx, db, e);
+                  if (url != null && ctx.mounted) Navigator.pop(ctx);
                 },
               ),
             ]),

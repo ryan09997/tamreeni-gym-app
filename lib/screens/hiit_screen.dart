@@ -228,7 +228,7 @@ class _HiitScreenState extends State<HiitScreen> {
       if ((working || _p == _P.countdown ? ex : next) case final shown?)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: ExerciseVideo(exercise: shown, height: 280),
+          child: ExerciseVideo(exercise: shown, height: 280, db: widget.db),
         ),
       const SizedBox(height: 8),
       Text(

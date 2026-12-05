@@ -426,7 +426,7 @@ class _SessionScreenState extends State<SessionScreen> {
               style: context.t.bodySmall?.copyWith(color: c.peachInk),
             ),
           ),
-        ExerciseVideo(exercise: _cur, height: 250, playing: _phase != _Phase.rest),
+        ExerciseVideo(exercise: _cur, height: 250, playing: _phase != _Phase.rest, db: widget.db),
         const SizedBox(height: 12),
         Text(_cur.name, textAlign: TextAlign.center, style: context.t.headlineSmall),
         const SizedBox(height: 4),

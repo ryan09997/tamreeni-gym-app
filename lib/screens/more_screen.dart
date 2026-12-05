@@ -134,7 +134,7 @@ class MoreScreen extends StatelessWidget {
             const _ErrorLogCard(),
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Text('تمريني · النسخة 0.6.0', textAlign: TextAlign.center, style: context.t.bodySmall),
+              child: Text('تمريني · النسخة 0.7.0', textAlign: TextAlign.center, style: context.t.bodySmall),
             ),
           ],
         );

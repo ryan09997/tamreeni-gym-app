@@ -1,7 +1,7 @@
-// مقطع الحركة داخل التطبيق.
-// القاعدة: ما يظهر مربع أسود أبدًا. نعرض صورة الحركة أولًا، ونشغّل مقطع يوتيوب تحتها،
-// ولما يبدأ المقطع فعلًا تختفي الصورة. لو ما اشتغل خلال ثوانٍ يظهر زر واضح يشغّله أو يفتحه.
-import 'dart:async';
+// شرح الحركة داخل التطبيق.
+// الأساس: صورتان حقيقيتان (بداية الحركة ونهايتها) تتبدلان مثل GIF، تشتغل بلا نت ولا تتعطل.
+// يوتيوب صار اختياري: زر "مقطع يوتيوب" يفتح صفحة داخل التطبيق فيها المقطع بالصوت،
+// ولو المقطع المقترح غلط تقدر تبحث عن غيره وتثبّته.
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -10,203 +10,187 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../core/video.dart';
 import '../data/db.dart';
-import 'figure.dart';
+import '../ui/theme.dart';
+import '../widgets/common.dart';
 import 'media.dart';
 
 /// هل يقدر هذا الجهاز يشغّل المقطع داخل التطبيق؟
 bool get inAppVideoSupported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
-class ExerciseVideo extends StatefulWidget {
+/// عرض الحركة: صور متحركة + زر مقطع يوتيوب.
+class ExerciseVideo extends StatelessWidget {
   final Exercise exercise;
   final double height;
   final bool playing;
-  const ExerciseVideo({super.key, required this.exercise, this.height = 240, this.playing = true});
+  final AppDb? db;
+  const ExerciseVideo({super.key, required this.exercise, this.height = 240, this.playing = true, this.db});
 
   @override
-  State<ExerciseVideo> createState() => _ExerciseVideoState();
+  Widget build(BuildContext context) => ExerciseMedia(
+        imageKey: exercise.imageKey,
+        animKey: exercise.animKey,
+        height: height,
+        playing: playing,
+        onVideo: () => openVideoPage(context, exercise, db: db),
+      );
 }
 
-enum _V { loading, playing, stuck, failed }
+Future<void> openVideoPage(BuildContext context, Exercise e, {AppDb? db}) => Navigator.of(context)
+    .push(MaterialPageRoute(builder: (_) => VideoPage(exercise: e, db: db), fullscreenDialog: true));
 
-class _ExerciseVideoState extends State<ExerciseVideo> {
+/// نافذة لصق رابط مقطع تفضّله. ترجع الرابط الجديد (أو '' لو انمسح) أو null لو ألغيت.
+Future<String?> askVideoUrl(BuildContext context, AppDb db, Exercise e, {String? current}) async {
+  final ctrl = TextEditingController(text: current ?? e.videoUrl ?? '');
+  final url = await showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: const Text('ألصق رابط المقطع'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('من يوتيوب: اضغط "مشاركة" ثم "نسخ الرابط" وألصقه هنا.'),
+        const SizedBox(height: 10),
+        TextField(
+            controller: ctrl,
+            textDirection: TextDirection.ltr,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(hintText: 'https://youtu.be/...')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: const Text('حفظ')),
+      ],
+    ),
+  );
+  if (url == null) return null;
+  await db.setVideoUrl(e.id, url.isEmpty ? null : url);
+  return url;
+}
+
+class VideoPage extends StatefulWidget {
+  final Exercise exercise;
+  final AppDb? db;
+  const VideoPage({super.key, required this.exercise, this.db});
+
+  @override
+  State<VideoPage> createState() => _VideoPageState();
+}
+
+class _VideoPageState extends State<VideoPage> {
   YoutubePlayerController? _c;
-  StreamSubscription? _sub;
-  Timer? _watchdog;
   String? _id;
-  _V _state = _V.loading;
+  String? _pinned;
 
   @override
   void initState() {
     super.initState();
-    _id = videoIdFor(widget.exercise);
-    _start();
+    _pinned = widget.exercise.videoUrl;
+    _id = youtubeIdFromUrl(_pinned) ?? exerciseVideos[widget.exercise.id];
+    _make();
   }
 
-  @override
-  void didUpdateWidget(covariant ExerciseVideo old) {
-    super.didUpdateWidget(old);
-    final id = videoIdFor(widget.exercise);
-    if (id != _id) {
-      _id = id;
-      _state = _V.loading;
-      if (id != null && _c != null) {
-        _c!.loadVideoById(videoId: id);
-        _arm();
-      } else {
-        _start();
-      }
-      setState(() {});
-    } else if (old.playing != widget.playing && _c != null && _state == _V.playing) {
-      widget.playing ? _c!.playVideo() : _c!.pauseVideo();
-    }
-  }
-
-  void _arm() {
-    _watchdog?.cancel();
-    _watchdog = Timer(const Duration(seconds: 9), () {
-      if (mounted && _state == _V.loading) setState(() => _state = _V.stuck);
-    });
-  }
-
-  void _start() {
-    if (!inAppVideoSupported || _id == null || _c != null) return;
-    final c = YoutubePlayerController.fromVideoId(
+  void _make() {
+    _c?.close();
+    _c = null;
+    if (!inAppVideoSupported || _id == null) return;
+    _c = YoutubePlayerController.fromVideoId(
       videoId: _id!,
-      autoPlay: true,
+      autoPlay: false,
       params: const YoutubePlayerParams(
-        mute: true,
-        showControls: false,
-        showFullscreenButton: false,
+        showControls: true,
+        showFullscreenButton: true,
         strictRelatedVideos: true,
         playsInline: true,
-        enableCaption: false,
-        showVideoAnnotations: false,
-        privacyEnhancedMode: false,
         origin: 'https://www.youtube.com',
         interfaceLanguage: 'ar',
       ),
     );
-    _sub = c.stream.listen((v) {
-      if (!mounted) return;
-      if (v.error != YoutubeError.none) {
-        if (_state != _V.failed) setState(() => _state = _V.failed);
-      } else if (v.playerState == PlayerState.playing) {
-        if (_state != _V.playing) setState(() => _state = _V.playing);
-      } else if (v.playerState == PlayerState.ended) {
-        c.seekTo(seconds: 0, allowSeekAhead: true); // يعيد نفسه مثل GIF
-        c.playVideo();
-      }
-    });
-    _c = c;
-    _arm();
-  }
-
-  void _tapPlay() {
-    if (_c == null || _state == _V.failed) {
-      openExerciseVideo(widget.exercise);
-      return;
-    }
-    setState(() => _state = _V.loading);
-    _c!.playVideo();
-    _watchdog?.cancel();
-    _watchdog = Timer(const Duration(seconds: 6), () {
-      if (mounted && _state == _V.loading) setState(() => _state = _V.failed);
-    });
   }
 
   @override
   void dispose() {
-    _watchdog?.cancel();
-    _sub?.cancel();
     _c?.close();
     super.dispose();
   }
 
-  Widget _still() {
-    final e = widget.exercise;
-    if (e.imageKey.isNotEmpty) {
-      return ExerciseMedia(
-          imageKey: e.imageKey, animKey: e.animKey, height: widget.height, playing: widget.playing, radius: 0);
-    }
-    Widget fig() => Center(child: ExerciseFigure(animKey: e.animKey, size: widget.height * 0.8, playing: widget.playing));
-    if (_id == null) return fig();
-    return Image.network(ytThumb(_id!),
-        fit: BoxFit.cover, height: widget.height, width: double.infinity, errorBuilder: (_, __, ___) => fig());
+  Future<void> _pin() async {
+    final db = widget.db;
+    if (db == null) return;
+    final url = await askVideoUrl(context, db, widget.exercise, current: _pinned);
+    if (url == null || !mounted) return;
+    setState(() {
+      _pinned = url.isEmpty ? null : url;
+      _id = youtubeIdFromUrl(_pinned) ?? exerciseVideos[widget.exercise.id];
+      _make();
+    });
+    toast(context, url.isEmpty ? 'رجعنا للمقطع المقترح' : 'تم تثبيت مقطعك لهذه الحركة');
+  }
+
+  Future<void> _open(Uri u) async {
+    final ok = await openUri(u);
+    if (!ok && mounted) toast(context, 'ما قدرت أفتح يوتيوب. تأكد من الإنترنت.');
   }
 
   @override
   Widget build(BuildContext context) {
-    final showVideo = _c != null;
-    final covered = !showVideo || _state != _V.playing;
-    final (label, icon) = switch (_state) {
-      _ when !showVideo => ('شاهد الفيديو', Icons.play_circle_fill_rounded),
-      _V.loading => ('يحمّل المقطع…', null),
-      _V.stuck => ('اضغط لتشغيل المقطع', Icons.play_circle_fill_rounded),
-      _V.failed => ('افتح المقطع في يوتيوب', Icons.open_in_new_rounded),
-      _V.playing => ('', null),
-    };
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(22),
-      child: Container(
-        height: widget.height,
-        color: Colors.black,
-        child: Stack(fit: StackFit.expand, children: [
-          if (showVideo)
-            Center(
-              child: YoutubePlayer(
-                controller: _c!,
-                aspectRatio: 16 / 9,
-                backgroundColor: Colors.black,
-                autoFullScreen: false,
-                enableFullScreenOnVerticalDrag: false,
-              ),
-            ),
-          // الغطاء: صورة الحركة حتى يبدأ المقطع فعلًا
-          IgnorePointer(
-            ignoring: !covered,
-            child: AnimatedOpacity(
-              opacity: covered ? 1 : 0,
-              duration: const Duration(milliseconds: 350),
-              child: GestureDetector(onTap: _tapPlay, child: ColoredBox(color: Colors.black, child: _still())),
-            ),
+    final c = context.c;
+    final e = widget.exercise;
+    final own = _pinned != null && _pinned!.trim().isNotEmpty;
+    Widget player;
+    if (_c != null) {
+      player = ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: YoutubePlayer(controller: _c!, aspectRatio: 16 / 9, backgroundColor: Colors.black),
+      );
+    } else {
+      player = Container(
+        height: 200,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(18)),
+        child: Text(
+          _id == null
+              ? 'ما فيه مقطع لهذه الحركة بعد. ابحث في يوتيوب وثبّت اللي يعجبك.'
+              : 'المقطع يشتغل داخل التطبيق في الجوال. هنا افتحه في يوتيوب.',
+          textAlign: TextAlign.center,
+          style: context.t.bodyLarge,
+        ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: Text(e.name)),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
+        player,
+        const SizedBox(height: 14),
+        Text(
+          own
+              ? 'هذا المقطع اللي ثبّته أنت.'
+              : 'هذا مقطع مقترح ولم يُراجع بالعين. اضغط تشغيل. لو ما يطابق الحركة، ابحث عن غيره وثبّته.',
+          style: context.t.bodyMedium?.copyWith(color: c.inkMuted),
+        ),
+        const SizedBox(height: 16),
+        if (_id != null && !inAppVideoSupported) ...[
+          BigButton(
+            label: 'افتح المقطع في يوتيوب',
+            icon: Icons.open_in_new_rounded,
+            onPressed: () => _open(Uri.https('www.youtube.com', '/watch', {'v': _id!})),
           ),
-          if (covered)
-            PositionedDirectional(
-              bottom: 12,
-              start: 12,
-              child: GestureDetector(
-                onTap: _tapPlay,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
-                  decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(22)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (icon == null)
-                      const SizedBox(
-                          width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    else
-                      Icon(icon, color: Colors.white, size: 22),
-                    const SizedBox(width: 8),
-                    Text(label, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
-                  ]),
-                ),
-              ),
-            ),
-          if (!covered)
-            PositionedDirectional(
-              top: 10,
-              end: 10,
-              child: GestureDetector(
-                onTap: () => openExerciseVideo(widget.exercise),
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), shape: BoxShape.circle),
-                  child: const Icon(Icons.open_in_full_rounded, color: Colors.white, size: 20),
-                ),
-              ),
-            ),
-        ]),
-      ),
+          const SizedBox(height: 10),
+        ],
+        BigButton(
+          label: 'ابحث عن مقطع ثاني في يوتيوب',
+          icon: Icons.search_rounded,
+          secondary: true,
+          onPressed: () => _open(videoSearchUriFor(e)),
+        ),
+        if (widget.db != null) ...[
+          const SizedBox(height: 10),
+          BigButton(
+            label: own ? 'غيّر مقطعي المثبّت' : 'ألصق رابط مقطع يعجبك',
+            icon: Icons.link_rounded,
+            secondary: true,
+            onPressed: _pin,
+          ),
+        ],
+      ]),
     );
   }
 }

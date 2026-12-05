@@ -138,6 +138,18 @@ Uri videoUriFor(Exercise e) {
   return Uri.https('www.youtube.com', '/results', {'search_query': videoQueryFor(e)});
 }
 
+/// بحث يوتيوب عن الحركة (لما يكون المقطع المقترح غلط).
+Uri videoSearchUriFor(Exercise e) =>
+    Uri.https('www.youtube.com', '/results', {'search_query': videoQueryFor(e)});
+
+Future<bool> openUri(Uri u) async {
+  try {
+    return await launchUrl(u, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<bool> openExerciseVideo(Exercise e) async {
   try {
     return await launchUrl(videoUriFor(e), mode: LaunchMode.externalApplication);

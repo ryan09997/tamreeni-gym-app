@@ -22,7 +22,11 @@ class ExerciseMedia extends StatefulWidget {
     this.playing = true,
     this.radius = 22,
     this.onVideo,
+    this.showStage = true,
   });
+
+  /// يكتب فوق الصورة "البداية" أو "النهاية" عشان تعرف وين أنت من الحركة.
+  final bool showStage;
 
   /// إن أُعطي: يظهر زر تشغيل فوق الصورة يفتح مقطع الشرح.
   final VoidCallback? onVideo;
@@ -93,6 +97,25 @@ class _ExerciseMediaState extends State<ExerciseMedia> {
             switchOutCurve: Curves.easeInOut,
             child: img(_frame),
           ),
+          if (widget.showStage)
+            PositionedDirectional(
+              top: 10,
+              start: 10,
+              child: IgnorePointer(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: Container(
+                    key: ValueKey(_frame),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                        color: (_frame == 0 ? const Color(0xFF0066CC) : const Color(0xFF34C759)).withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(16)),
+                    child: Text(_frame == 0 ? '١  البداية' : '٢  النهاية',
+                        style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ),
+            ),
           if (widget.onVideo != null)
             Positioned.fill(
               child: Material(
@@ -109,9 +132,9 @@ class _ExerciseMediaState extends State<ExerciseMedia> {
                   padding: const EdgeInsets.fromLTRB(10, 7, 14, 7),
                   decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.62), borderRadius: BorderRadius.circular(20)),
                   child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 22),
+                    Icon(Icons.smart_display_rounded, color: Colors.white, size: 22),
                     SizedBox(width: 6),
-                    Text('شاهد الفيديو', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
+                    Text('مقطع يوتيوب', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
                   ]),
                 ),
               ),
