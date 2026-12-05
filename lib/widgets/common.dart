@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../anim/figure.dart';
+import '../anim/body_map.dart';
+import '../anim/media.dart';
+import '../data/library.dart';
 import '../data/db.dart';
 import '../data/seed.dart' show painRegionsAr;
 import '../screens/exercises_screen.dart' show showCustomExerciseDialog;
 import '../ui/theme.dart';
+
+Set<String> csvSet(String s) => s.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
 
 /// يطلب رقمًا صحيحًا من المستخدم.
 Future<int?> askInt(BuildContext context, String title, {int? initial, String? suffix}) async {
@@ -257,13 +261,7 @@ Future<void> showExerciseSheet(BuildContext context, AppDb db, Exercise e) {
           controller: scroll,
           padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(ctx).viewInsets.bottom),
           children: [
-            Center(
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: c.card, shape: BoxShape.circle, border: Border.all(color: c.hairline)),
-                child: ExerciseFigure(animKey: e.animKey, size: 180),
-              ),
-            ),
+            ExerciseMedia(imageKey: e.imageKey, animKey: e.animKey, height: 220),
             const SizedBox(height: 12),
             Row(children: [
               Expanded(child: Text(e.name, style: ctx.t.headlineSmall)),
@@ -280,7 +278,60 @@ Future<void> showExerciseSheet(BuildContext context, AppDb db, Exercise e) {
               Chip(label: Text(equipmentAr[e.equipment] ?? e.equipment)),
               Chip(label: Text(e.muscleGroup)),
               if (e.timed) const Chip(label: Text('بالثواني')),
+              Chip(label: Text(levelNamesAr[e.level] ?? e.level)),
+              if (e.category != 'strength') Chip(label: Text(categoryNamesAr[e.category] ?? e.category)),
             ]),
+            if (e.muscles.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(16)),
+                child: Column(children: [
+                  BodyMap(primary: csvSet(e.muscles), secondary: csvSet(e.muscles2), height: 170),
+                  const SizedBox(height: 8),
+                  Text(
+                    'تشتغل: ${csvSet(e.muscles).map((m) => muscleNamesAr[m] ?? m).join('، ')}'
+                    '${e.muscles2.isEmpty ? '' : ' · وتساعد: ${csvSet(e.muscles2).map((m) => muscleNamesAr[m] ?? m).join('، ')}'}',
+                    textAlign: TextAlign.center,
+                    style: ctx.t.bodySmall,
+                  ),
+                ]),
+              ),
+            ],
+            if (e.easier.isNotEmpty || e.harder.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Row(children: [
+                if (e.easier.isNotEmpty)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.south_rounded, size: 18),
+                      label: const Text('نسخة أسهل'),
+                      onPressed: () async {
+                        final x = await db.exerciseById(e.easier);
+                        if (x != null && ctx.mounted) {
+                          Navigator.pop(ctx);
+                          showExerciseSheet(context, db, x);
+                        }
+                      },
+                    ),
+                  ),
+                if (e.easier.isNotEmpty && e.harder.isNotEmpty) const SizedBox(width: 8),
+                if (e.harder.isNotEmpty)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.north_rounded, size: 18),
+                      label: const Text('نسخة أصعب'),
+                      onPressed: () async {
+                        final x = await db.exerciseById(e.harder);
+                        if (x != null && ctx.mounted) {
+                          Navigator.pop(ctx);
+                          showExerciseSheet(context, db, x);
+                        }
+                      },
+                    ),
+                  ),
+              ]),
+            ],
             const SizedBox(height: 12),
             if (steps.isNotEmpty) ...[
               Text('الخطوات', style: ctx.t.titleSmall),

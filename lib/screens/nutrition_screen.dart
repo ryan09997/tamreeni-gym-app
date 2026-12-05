@@ -5,7 +5,9 @@ import '../data/db.dart';
 import '../logic/calc.dart';
 import '../logic/dates.dart';
 import '../ui/theme.dart';
+import '../data/foods_sa.dart';
 import '../widgets/common.dart';
+import '../widgets/food_picker.dart';
 
 const dayTypesAr = {'normal': 'عادي', 'big': 'كبير', 'low': 'شهية قليلة'};
 
@@ -132,8 +134,9 @@ class _NutritionScreenState extends State<NutritionScreen> {
                     child: Text(
                         'مرّت $lowStreak أيام متتالية تحت ${prof.minDayKcal} سعرة. اجعل اليوم "يومًا عاديًا". وإن كانت قلة الشهية مفاجئة أو معها دوخة، فراجع طبيبًا.'),
                   ),
+                _foodCard(context),
                 SectionCard(
-                  title: 'سجّل يومك',
+                  title: 'أو اكتب إجمالي يومك',
                   trailing: TextButton.icon(
                     icon: const Icon(Icons.calendar_today_outlined, size: 18),
                     label: Text(ymd(_date) == ymd(DateTime.now()) ? 'اليوم' : dayMonthAr(_date)),
@@ -228,6 +231,18 @@ class _NutritionScreenState extends State<NutritionScreen> {
                       }).toList(),
                     ),
                   ),
+                FoldCard(
+                  title: 'أيام مقترحة بأكل سعودي',
+                  icon: Icons.restaurant_menu_rounded,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    for (final (t, items) in sampleDays) ...[
+                      Text(t, style: context.t.titleSmall),
+                      for (final i in items) Text('• $i'),
+                      const SizedBox(height: 8),
+                    ],
+                    Text('أرقام تقديرية. المهم: البروتين في كل وجبة، ونص كمية الرز المعتادة.', style: context.t.bodySmall),
+                  ]),
+                ),
                 const FoldCard(
                   title: 'قواعد سريعة',
                   icon: Icons.lightbulb_outline,
@@ -240,6 +255,65 @@ class _NutritionScreenState extends State<NutritionScreen> {
               ],
             );
           },
+        );
+      },
+    );
+  }
+
+  Widget _foodCard(BuildContext context) {
+    final c = context.c;
+    final date = ymd(_date);
+    return StreamBuilder<List<FoodLog>>(
+      stream: widget.db.watchFoodLogs(date),
+      builder: (context, snap) {
+        final logs = snap.data ?? [];
+        final kcal = logs.fold(0, (a, f) => a + f.calories);
+        final prot = logs.fold(0, (a, f) => a + f.proteinG);
+        return SectionCard(
+          title: ymd(_date) == ymd(DateTime.now()) ? 'وش أكلت اليوم؟' : 'أكل ${dayMonthAr(_date)}',
+          trailing: logs.isEmpty ? null : Text('$kcal سعرة · $prot غ', style: context.t.labelMedium),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final m in mealsAr)
+              if (logs.any((f) => f.meal == m)) ...[
+                Text(m, style: context.t.labelMedium?.copyWith(color: c.inkMuted)),
+                for (final f in logs.where((f) => f.meal == m))
+                  Row(children: [
+                    Expanded(child: Text('${f.name}${f.qty == 1 ? '' : ' ×${f.qty}'}')),
+                    Text('${f.calories} · ${f.proteinG}غ', style: context.t.bodySmall),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.close_rounded, size: 18, color: c.inkMuted),
+                      onPressed: () async {
+                        await widget.db.removeFood(f);
+                        _loadDay();
+                      },
+                    ),
+                  ]),
+                const SizedBox(height: 6),
+              ],
+            FilledButton.icon(
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('أضف أكلة (كبسة، شاورما، تميس...)'),
+              onPressed: () async {
+                await showFoodPicker(context, widget.db, date);
+                _loadDay();
+              },
+            ),
+            const SizedBox(height: 10),
+            Text('بروتين بضغطة', style: context.t.labelMedium?.copyWith(color: c.inkMuted)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final f in quickProtein)
+                ActionChip(
+                  avatar: Icon(Icons.bolt_rounded, size: 16, color: c.accent),
+                  label: Text('${f.name} +${f.protein}غ'),
+                  onPressed: () async {
+                    await widget.db.addFood(date, '${f.name} (${f.portion})', 1, f.kcal, f.protein, guessMeal());
+                    _loadDay();
+                  },
+                ),
+            ]),
+          ]),
         );
       },
     );

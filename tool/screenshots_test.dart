@@ -79,7 +79,7 @@ void main() {
       }
 
       await settle();
-      final tabs = ['تمرين اليوم', 'الأكل', 'الوزن', 'الحركات', 'المزيد'];
+      final tabs = ['تمرين اليوم', 'الأكل', 'جسمي', 'الحركات', 'المزيد'];
       for (final (i, tab) in tabs.indexed) {
         await tester.tap(find.text(tab).last);
         await settle();
@@ -118,12 +118,39 @@ void main() {
       await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_11_editor.png'));
       nav.pop();
       await settle();
-      // شرح الحركة
+      // الحركات: خريطة الجسم والأهداف ثم الشرح
       await tester.tap(find.text('الحركات').last);
       await settle();
-      await tester.tap(find.text('بوش أب على المقابض').first);
+      await tester.tap(find.text('اختر من الجسم'));
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_13_map.png'));
+      await tester.tap(find.text('اختر من الجسم'));
+      await tester.tap(find.text('بطن وجذع').first);
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_14_goal.png'));
+      await tester.tap(find.text('بلانك').first);
       await settle();
       await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_12_sheet.png'));
+      nav.pop();
+      await settle();
+      await tester.tap(find.text('تمرين اليوم').last);
+      await settle();
+      await tester.scrollUntilVisible(find.text('مؤقت HIIT / تاباتا'), 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('مؤقت HIIT / تاباتا'));
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_15_hiit.png'));
+      nav.pop();
+      await settle();
+      await tester.tap(find.text('الأكل').last);
+      await settle();
+      await tester.tap(find.textContaining('أضف أكلة'));
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_16_foods.png'));
+      nav.pop();
+      await settle();
+      await tester.tap(find.textContaining('صدر دجاج مشوي +'));
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_17_food_added.png'));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
     });

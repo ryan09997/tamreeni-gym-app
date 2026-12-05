@@ -1,0 +1,128 @@
+// عرض الحركة: صورتان حقيقيتان تتبدلان مثل GIF (بداية ونهاية الحركة)،
+// وإن لم توجد صور نرجع للرسم المتحرك.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../ui/theme.dart';
+import 'figure.dart';
+
+class ExerciseMedia extends StatefulWidget {
+  final String imageKey, animKey;
+  final double height;
+  final bool playing;
+  final double radius;
+  const ExerciseMedia({
+    super.key,
+    required this.imageKey,
+    required this.animKey,
+    this.height = 200,
+    this.playing = true,
+    this.radius = 18,
+  });
+
+  @override
+  State<ExerciseMedia> createState() => _ExerciseMediaState();
+}
+
+class _ExerciseMediaState extends State<ExerciseMedia> {
+  int _frame = 0;
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant ExerciseMedia old) {
+    super.didUpdateWidget(old);
+    if (old.playing != widget.playing || old.imageKey != widget.imageKey) _sync();
+  }
+
+  void _sync() {
+    _t?.cancel();
+    if (widget.playing && widget.imageKey.isNotEmpty) {
+      _t = Timer.periodic(const Duration(milliseconds: 1100), (_) {
+        if (mounted) setState(() => _frame = 1 - _frame);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    if (widget.imageKey.isEmpty) {
+      return SizedBox(
+        height: widget.height,
+        child: Center(child: ExerciseFigure(animKey: widget.animKey, size: widget.height, playing: widget.playing)),
+      );
+    }
+    Widget img(int n) => Image.asset(
+          'assets/ex/${widget.imageKey}_$n.jpg',
+          key: ValueKey('${widget.imageKey}_$n'),
+          height: widget.height,
+          width: double.infinity,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) =>
+              Center(child: ExerciseFigure(animKey: widget.animKey, size: widget.height, playing: widget.playing)),
+        );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(widget.radius),
+      child: Container(
+        height: widget.height,
+        color: c.card,
+        child: Stack(fit: StackFit.expand, children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 350),
+            child: img(_frame),
+          ),
+          if (widget.height >= 120)
+            PositionedDirectional(
+              bottom: 8,
+              start: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
+                child: Text(_frame == 0 ? 'البداية' : 'النهاية',
+                    style: const TextStyle(color: Colors.white, fontSize: 11)),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// صورة مصغّرة ثابتة (للقوائم).
+class ExerciseThumb extends StatelessWidget {
+  final String imageKey, animKey;
+  final double size;
+  const ExerciseThumb({super.key, required this.imageKey, required this.animKey, this.size = 64});
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        width: size,
+        height: size,
+        color: c.canvas,
+        child: imageKey.isEmpty
+            ? ExerciseFigure(animKey: animKey, size: size, playing: false)
+            : Image.asset('assets/ex/${imageKey}_1.jpg',
+                fit: BoxFit.cover,
+                cacheWidth: (size * 3).round(),
+                errorBuilder: (_, __, ___) => ExerciseFigure(animKey: animKey, size: size, playing: false)),
+      ),
+    );
+  }
+}

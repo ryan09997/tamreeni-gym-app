@@ -10,7 +10,7 @@ void main() {
     File('test/fixtures/v02.sqlite').copySync(tmp.path);
     final db = AppDb(NativeDatabase(tmp));
     final ex = await db.allExercises();
-    expect(ex.length, 31);
+    expect(ex.length, 74);
     expect(ex.every((e) => e.animKey.isNotEmpty), isTrue);
     expect((await db.lastPerformance('ex_pushup_handles', '2026-12-08')).single.reps, 9);
     expect((await db.nutritionFor('2026-12-01'))!.calories, 1900);

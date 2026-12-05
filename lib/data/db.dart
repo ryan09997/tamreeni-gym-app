@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../logic/dates.dart';
 import 'seed.dart';
+import 'templates.dart';
 
 part 'db.g.dart';
 
@@ -55,6 +56,31 @@ class Exercises extends Table with SyncCols {
   TextColumn get alternatives => text().withDefault(const Constant(''))(); // معرفات البدائل
   BoolColumn get timed => boolean().withDefault(const Constant(false))();
   BoolColumn get isCustom => boolean().withDefault(const Constant(false))();
+  // 0.4: صور حقيقية وعضلات وفئة وسهولة
+  TextColumn get imageKey => text().withDefault(const Constant(''))();
+  TextColumn get muscles => text().withDefault(const Constant(''))(); // العضلات الأساسية
+  TextColumn get muscles2 => text().withDefault(const Constant(''))(); // المساعدة
+  TextColumn get category => text().withDefault(const Constant('strength'))();
+  TextColumn get level => text().withDefault(const Constant('beginner'))();
+  TextColumn get easier => text().withDefault(const Constant(''))();
+  TextColumn get harder => text().withDefault(const Constant(''))();
+}
+
+/// خطوات اليوم (id = التاريخ). source: health_connect | sensor | manual
+class DailySteps extends Table with SyncCols {
+  TextColumn get date => text()();
+  IntColumn get steps => integer().withDefault(const Constant(0))();
+  TextColumn get source => text().withDefault(const Constant('manual'))();
+}
+
+/// سجل الأكل: كل وجبة أضفتها (الإجمالي اليومي في DailyNutrition).
+class FoodLogs extends Table with SyncCols {
+  TextColumn get date => text()();
+  TextColumn get name => text()();
+  RealColumn get qty => real().withDefault(const Constant(1))();
+  IntColumn get calories => integer()();
+  IntColumn get proteinG => integer()();
+  TextColumn get meal => text().withDefault(const Constant(''))(); // فطور|غداء|عشاء|سناك
 }
 
 /// ألم مؤقت: يستبدل التطبيق الحركات التي تضغط على هذه المنطقة.
@@ -121,6 +147,10 @@ class BodyMeasurements extends Table with SyncCols {
   TextColumn get date => text()();
   RealColumn get weightKg => real()();
   RealColumn get waistCm => real().nullable()();
+  RealColumn get bellyCm => real().nullable()();
+  RealColumn get chestCm => real().nullable()();
+  RealColumn get hipCm => real().nullable()();
+  RealColumn get armCm => real().nullable()();
   TextColumn get photoRef => text().nullable()(); // محلي فقط، لا يُرفع
 }
 
@@ -144,6 +174,8 @@ const syncedTables = [
   'daily_nutrition',
   'body_measurements',
   'pain_flags',
+  'daily_steps',
+  'food_logs',
 ];
 
 @DriftDatabase(tables: [
@@ -157,13 +189,15 @@ const syncedTables = [
   DailyNutrition,
   BodyMeasurements,
   PainFlags,
+  DailySteps,
+  FoodLogs,
   AppSettings,
 ])
 class AppDb extends _$AppDb {
   AppDb([QueryExecutor? e]) : super(e ?? driftDatabase(name: 'gym_app'));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -181,7 +215,20 @@ class AppDb extends _$AppDb {
             await m.addColumn(exercises, exercises.timed);
             await m.addColumn(exercises, exercises.isCustom);
             await m.createTable(painFlags);
-            await seedV2(this);
+          }
+          if (from < 3) {
+            for (final c in [
+              exercises.imageKey, exercises.muscles, exercises.muscles2, exercises.category,
+              exercises.level, exercises.easier, exercises.harder,
+            ]) {
+              await m.addColumn(exercises, c);
+            }
+            for (final c in [bodyMeasurements.bellyCm, bodyMeasurements.chestCm, bodyMeasurements.hipCm, bodyMeasurements.armCm]) {
+              await m.addColumn(bodyMeasurements, c);
+            }
+            await m.createTable(dailySteps);
+            await m.createTable(foodLogs);
+            await seedV3(this);
           }
         },
       );
@@ -210,7 +257,7 @@ class AppDb extends _$AppDb {
   // ---------- الخطة ----------
   Future<List<PlanDay>> activePlanDays() async {
     final plan = await (select(plans)
-          ..where((p) => p.isActive.equals(true) & p.deleted.equals(false) & p.location.equals('home')))
+          ..where((p) => p.isActive.equals(true) & p.deleted.equals(false))..limit(1))
         .getSingleOrNull();
     if (plan == null) return [];
     final days = await (select(planDays)..where((d) => d.planId.equals(plan.id) & d.deleted.equals(false))).get();
@@ -218,10 +265,103 @@ class AppDb extends _$AppDb {
     return days..sort((a, b) => (a.weekday % 7).compareTo(b.weekday % 7));
   }
 
-  Stream<List<PlanDay>> watchPlanDays() => (select(planDays)
-        ..where((d) => d.planId.equals('plan_home_v1') & d.deleted.equals(false)))
-      .watch()
-      .map((l) => l..sort((a, b) => (a.weekday % 7).compareTo(b.weekday % 7)));
+  /// أيام الخطة النشطة (تتحدث تلقائيًا عند تبديل الخطة).
+  Stream<List<PlanDay>> watchPlanDays() {
+    final q = select(planDays).join([innerJoin(plans, plans.id.equalsExp(planDays.planId))])
+      ..where(planDays.deleted.equals(false) & plans.isActive.equals(true) & plans.deleted.equals(false));
+    return q.watch().map((rows) =>
+        rows.map((r) => r.readTable(planDays)).toList()..sort((a, b) => (a.weekday % 7).compareTo(b.weekday % 7)));
+  }
+
+  // ---------- الخطط (جداول متعددة) ----------
+  Stream<List<Plan>> watchPlans() =>
+      (select(plans)..where((p) => p.deleted.equals(false))..orderBy([(p) => OrderingTerm(expression: p.createdAt)]))
+          .watch();
+
+  Future<String> activePlanId() async {
+    final p = await (select(plans)..where((p) => p.isActive.equals(true) & p.deleted.equals(false))..limit(1))
+        .getSingleOrNull();
+    return p?.id ?? 'plan_home_v1';
+  }
+
+  Future<void> setActivePlan(String id) async {
+    await transaction(() async {
+      final now = nowMs();
+      await (update(plans)..where((p) => p.id.equals(id).not()))
+          .write(PlansCompanion(isActive: const Value(false), updatedAt: Value(now)));
+      await (update(plans)..where((p) => p.id.equals(id)))
+          .write(PlansCompanion(isActive: const Value(true), updatedAt: Value(now)));
+    });
+  }
+
+  Future<void> renamePlan(String id, String name) => (update(plans)..where((p) => p.id.equals(id)))
+      .write(PlansCompanion(name: Value(name), updatedAt: Value(nowMs())));
+
+  /// يحذف خطة (ليست الأصلية) ويفعّل الأصلية إن كانت هي النشطة.
+  Future<void> deletePlan(String id) async {
+    if (id == 'plan_home_v1') return;
+    final wasActive = (await activePlanId()) == id;
+    await (update(plans)..where((p) => p.id.equals(id)))
+        .write(PlansCompanion(deleted: const Value(true), isActive: const Value(false), updatedAt: Value(nowMs())));
+    if (wasActive) await setActivePlan('plan_home_v1');
+  }
+
+  /// ينشئ خطة جديدة (من قالب أو فارغة أو نسخة من خطة موجودة) ويفعّلها.
+  Future<String> createPlan(String name, {PlanTemplate? template, String? copyFrom}) async {
+    final id = newId();
+    await transaction(() async {
+      await into(plans).insert(PlansCompanion.insert(
+          id: id, name: name, location: 'home', weekStart: ymd(DateTime.now()), isActive: const Value(false)));
+      if (template != null) {
+        for (final (weekday, title, items) in template.days) {
+          final dayId = newId();
+          await into(planDays).insert(PlanDaysCompanion.insert(id: dayId, planId: id, weekday: weekday, title: title));
+          for (final (i, (ex, sets, rMin, rMax, secs, rest)) in items.indexed) {
+            await into(planExercises).insert(PlanExercisesCompanion.insert(
+              id: newId(),
+              planDayId: dayId,
+              exerciseId: ex,
+              ord: i,
+              sets: sets,
+              repsMin: Value(rMin),
+              repsMax: Value(rMax),
+              seconds: Value(secs),
+              restSec: Value(rest),
+            ));
+          }
+        }
+      } else if (copyFrom != null) {
+        final days = await (select(planDays)..where((d) => d.planId.equals(copyFrom) & d.deleted.equals(false))).get();
+        for (final d in days) {
+          final dayId = newId();
+          await into(planDays).insert(PlanDaysCompanion.insert(id: dayId, planId: id, weekday: d.weekday, title: d.title));
+          for (final (pe, _) in await dayExercises(d.id)) {
+            await into(planExercises).insert(pe.toCompanion(false).copyWith(
+                id: Value(newId()), planDayId: Value(dayId), createdAt: Value(nowMs()), updatedAt: Value(nowMs())));
+          }
+        }
+      }
+    });
+    await setActivePlan(id);
+    return id;
+  }
+
+  /// أسهل/أصعب لليوم كله: المجموعات ±1، التكرار ±2 أو الثواني ±10، الراحة ∓15.
+  Future<void> adjustDayIntensity(String dayId, int delta) async {
+    for (final (pe, _) in await dayExercises(dayId)) {
+      final timed = pe.seconds != null;
+      await updatePlanExercise(
+        pe.id,
+        PlanExercisesCompanion(
+          sets: Value((pe.sets + delta).clamp(1, 8)),
+          seconds: Value(timed ? (pe.seconds! + delta * 10).clamp(10, 180) : null),
+          repsMin: Value(timed ? null : ((pe.repsMin ?? 8) + delta * 2).clamp(1, 50)),
+          repsMax: Value(timed ? null : ((pe.repsMax ?? 12) + delta * 2).clamp(1, 60)),
+          restSec: Value((pe.restSec - delta * 15).clamp(20, 240)),
+        ),
+      );
+    }
+  }
 
   Stream<List<(PlanExercise, Exercise)>> watchDayExercises(String planDayId) {
     final q = select(planExercises).join([
@@ -346,6 +486,99 @@ class AppDb extends _$AppDb {
       (update(bodyMeasurements)..where((t) => t.id.equals(id)))
           .write(BodyMeasurementsCompanion(deleted: const Value(true), updatedAt: Value(nowMs())));
 
+  Future<void> addMeasurementFull(String date,
+          {required double weight, double? waist, double? belly, double? chest, double? hip, double? arm, String? photo}) =>
+      into(bodyMeasurements).insert(BodyMeasurementsCompanion.insert(
+        id: newId(),
+        date: date,
+        weightKg: weight,
+        waistCm: Value(waist),
+        bellyCm: Value(belly),
+        chestCm: Value(chest),
+        hipCm: Value(hip),
+        armCm: Value(arm),
+        photoRef: Value(photo),
+      ));
+
+  // ---------- الخطوات ----------
+  Future<void> saveSteps(String date, int steps, String source) =>
+      into(dailySteps).insertOnConflictUpdate(DailyStepsCompanion.insert(
+        id: date,
+        date: date,
+        steps: Value(steps),
+        source: Value(source),
+        deleted: const Value(false),
+        updatedAt: Value(nowMs()),
+      ));
+
+  Stream<List<DailyStep>> watchStepsSince(String from) => (select(dailySteps)
+        ..where((s) => s.deleted.equals(false) & s.date.isBiggerOrEqualValue(from))
+        ..orderBy([(s) => OrderingTerm(expression: s.date)]))
+      .watch();
+
+  // ---------- سجل الأكل ----------
+  Stream<List<FoodLog>> watchFoodLogs(String date) => (select(foodLogs)
+        ..where((f) => f.date.equals(date) & f.deleted.equals(false))
+        ..orderBy([(f) => OrderingTerm(expression: f.createdAt)]))
+      .watch();
+
+  /// يضيف وجبة ويحدّث إجمالي اليوم.
+  Future<void> addFood(String date, String name, double qty, int kcal, int protein, String meal) async {
+    await transaction(() async {
+      await into(foodLogs).insert(FoodLogsCompanion.insert(
+        id: newId(),
+        date: date,
+        name: name,
+        qty: Value(qty),
+        calories: kcal,
+        proteinG: protein,
+        meal: Value(meal),
+        createdAt: Value(nowMs()),
+      ));
+      final n = await nutritionFor(date);
+      await saveNutrition(date, (n?.calories ?? 0) + kcal, (n?.proteinG ?? 0) + protein, n?.dayType ?? 'normal', n?.note ?? '');
+    });
+  }
+
+  Future<void> removeFood(FoodLog f) async {
+    await transaction(() async {
+      await (update(foodLogs)..where((t) => t.id.equals(f.id)))
+          .write(FoodLogsCompanion(deleted: const Value(true), updatedAt: Value(nowMs())));
+      final n = await nutritionFor(f.date);
+      if (n != null) {
+        await saveNutrition(f.date, (n.calories - f.calories).clamp(0, 99999), (n.proteinG - f.proteinG).clamp(0, 9999),
+            n.dayType, n.note);
+      }
+    });
+  }
+
+  // ---------- السلسلة والإنجازات ----------
+  Future<List<WorkoutSession>> allSessions() => (select(workoutSessions)
+        ..where((s) => s.deleted.equals(false))
+        ..orderBy([(s) => OrderingTerm(expression: s.date)]))
+      .get();
+
+  Future<int> totalSets() async {
+    final c = workoutLogs.id.count();
+    final q = selectOnly(workoutLogs)
+      ..addColumns([c])
+      ..where(workoutLogs.deleted.equals(false));
+    return (await q.getSingle()).read(c) ?? 0;
+  }
+
+  /// أفضل أداء لكل حركة في الجلسات السابقة (لاقتراح الزيادة).
+  Future<List<List<WorkoutLog>>> recentSessionsFor(String exerciseId, {int take = 2}) async {
+    final logs = await (select(workoutLogs)
+          ..where((l) => l.exerciseId.equals(exerciseId) & l.deleted.equals(false))
+          ..orderBy([(l) => OrderingTerm.desc(l.date)]))
+        .get();
+    final bySession = <String, List<WorkoutLog>>{};
+    for (final l in logs) {
+      bySession.putIfAbsent(l.sessionId, () => []).add(l);
+    }
+    return bySession.values.take(take).toList();
+  }
+
   // ---------- الحركات ----------
   Stream<List<Exercise>> watchExercises() => (select(exercises)
         ..where((e) => e.deleted.equals(false))
@@ -358,6 +591,19 @@ class AppDb extends _$AppDb {
   // ---------- تعديل الخطة ----------
   Future<Exercise?> exerciseById(String id) =>
       (select(exercises)..where((e) => e.id.equals(id))).getSingleOrNull();
+
+  /// عدد المجموعات لكل عضلة منذ تاريخ (لتلوين خريطة الجسم).
+  Future<Map<String, int>> muscleSetsSince(String date) async {
+    final q = select(workoutLogs).join([innerJoin(exercises, exercises.id.equalsExp(workoutLogs.exerciseId))])
+      ..where(workoutLogs.date.isBiggerOrEqualValue(date) & workoutLogs.deleted.equals(false));
+    final out = <String, int>{};
+    for (final r in await q.get()) {
+      for (final m in r.readTable(exercises).muscles.split(',').where((m) => m.isNotEmpty)) {
+        out[m] = (out[m] ?? 0) + 1;
+      }
+    }
+    return out;
+  }
 
   Future<List<Exercise>> allExercises() =>
       (select(exercises)..where((e) => e.deleted.equals(false))..orderBy([(e) => OrderingTerm(expression: e.name)])).get();
@@ -396,7 +642,7 @@ class AppDb extends _$AppDb {
   Future<String> addPlanDay(int weekday, String title) async {
     final id = newId();
     await into(planDays).insert(
-        PlanDaysCompanion.insert(id: id, planId: 'plan_home_v1', weekday: weekday, title: title));
+        PlanDaysCompanion.insert(id: id, planId: await activePlanId(), weekday: weekday, title: title));
     return id;
   }
 
@@ -406,11 +652,14 @@ class AppDb extends _$AppDb {
   Future<void> resetPlan() async {
     final now = nowMs();
     await transaction(() async {
+      final homeDays = await (select(planDays)..where((d) => d.planId.equals('plan_home_v1'))).get();
       await (update(planDays)..where((d) => d.planId.equals('plan_home_v1')))
           .write(PlanDaysCompanion(deleted: const Value(true), updatedAt: Value(now)));
-      await (update(planExercises)).write(PlanExercisesCompanion(deleted: const Value(true), updatedAt: Value(now)));
+      await (update(planExercises)..where((e) => e.planDayId.isIn(homeDays.map((d) => d.id))))
+          .write(PlanExercisesCompanion(deleted: const Value(true), updatedAt: Value(now)));
       await seedPlanRows(this, updatedAt: now + 1);
     });
+    await setActivePlan('plan_home_v1');
   }
 
   Future<String> addCustomExercise({

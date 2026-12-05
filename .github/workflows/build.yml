@@ -13,7 +13,10 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { flutter-version: '3.41.6', channel: stable }
       - run: flutter create --platforms android --org com.ryan --project-name gym_app . 
-      - run: sed -i 's/android:label="gym_app"/android:label="تمريني"/' android/app/src/main/AndroidManifest.xml
+      # صلاحيات الخطوات والإشعارات، ومفتاح توقيع ثابت (مفتاح تصحيح عام بكلمة android)
+      # حتى تتحدث النسخ الجديدة فوق القديمة بدون حذف التطبيق.
+      - run: python3 tool/patch_android.py .
+      - run: mkdir -p ~/.android && cp android-signing/debug.keystore ~/.android/debug.keystore
       - run: flutter pub get
       - run: dart run build_runner build --delete-conflicting-outputs
       - run: flutter test

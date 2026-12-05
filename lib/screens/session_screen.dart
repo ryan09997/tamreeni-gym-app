@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import '../anim/figure.dart';
+import '../anim/media.dart';
 import '../core/sound.dart';
 import '../data/db.dart';
 import '../logic/calc.dart';
@@ -269,7 +269,7 @@ class _SessionScreenState extends State<SessionScreen> {
             ),
             for (final e in options)
               ListTile(
-                leading: ExerciseFigure(animKey: e.animKey, size: 44, playing: false),
+                leading: ExerciseThumb(imageKey: e.imageKey, animKey: e.animKey, size: 44),
                 title: Text(e.name),
                 subtitle: Text(e.muscleGroup),
                 onTap: () => Navigator.pop(ctx, e),
@@ -425,13 +425,8 @@ class _SessionScreenState extends State<SessionScreen> {
               style: context.t.bodySmall?.copyWith(color: c.peachInk),
             ),
           ),
-        Center(
-          child: Container(
-            decoration: BoxDecoration(color: c.card, shape: BoxShape.circle, border: Border.all(color: c.hairline)),
-            padding: const EdgeInsets.all(14),
-            child: ExerciseFigure(animKey: _cur.animKey, size: 190, playing: _phase != _Phase.rest),
-          ),
-        ),
+        ExerciseMedia(
+            imageKey: _cur.imageKey, animKey: _cur.animKey, height: 230, playing: _phase != _Phase.rest),
         const SizedBox(height: 12),
         Text(_cur.name, textAlign: TextAlign.center, style: context.t.headlineSmall),
         const SizedBox(height: 4),

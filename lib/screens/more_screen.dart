@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/errors.dart';
+import '../core/reminders.dart';
 import '../core/sound.dart';
 import '../data/backup.dart';
 import '../data/db.dart';
@@ -65,6 +66,10 @@ class MoreScreen extends StatelessWidget {
               child: _TrainingPanel(db: db),
             ),
             SectionCard(
+              title: 'التذكيرات',
+              child: _RemindersPanel(db: db),
+            ),
+            SectionCard(
               title: 'المزامنة بين الجوال والكمبيوتر',
               child: _SyncPanel(db: db),
             ),
@@ -99,7 +104,7 @@ class MoreScreen extends StatelessWidget {
             const _ErrorLogCard(),
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Text('تمريني · النسخة 0.3.0', textAlign: TextAlign.center, style: context.t.bodySmall),
+              child: Text('تمريني · النسخة 0.4.0', textAlign: TextAlign.center, style: context.t.bodySmall),
             ),
           ],
         );
@@ -385,5 +390,87 @@ class _ErrorLogCardState extends State<_ErrorLogCard> {
         ],
       ]),
     );
+  }
+}
+
+
+class _RemindersPanel extends StatefulWidget {
+  final AppDb db;
+  const _RemindersPanel({required this.db});
+  @override
+  State<_RemindersPanel> createState() => _RemindersPanelState();
+}
+
+class _RemindersPanelState extends State<_RemindersPanel> {
+  ReminderSettings? _r;
+
+  @override
+  void initState() {
+    super.initState();
+    Reminders.load(widget.db).then((r) {
+      if (mounted) setState(() => _r = r);
+    });
+  }
+
+  Future<void> _save() async {
+    final ok = await Reminders.apply(widget.db, _r!);
+    if (!mounted) return;
+    if (!Reminders.supported) {
+      toast(context, 'التذكيرات تعمل على الجوال فقط. حُفظ اختيارك.');
+    } else if (!ok) {
+      toast(context, 'تعذّر ضبط التذكيرات. شوف سجل الأخطاء.');
+    }
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _r;
+    if (r == null) return const SizedBox(height: 40);
+    final time = '${r.hour.toString().padLeft(2, '0')}:${r.minute.toString().padLeft(2, '0')}';
+    return Column(children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('وقت التمرين'),
+        subtitle: Text('كل يوم الساعة $time'),
+        value: r.workout,
+        onChanged: (v) {
+          r.workout = v;
+          _save();
+        },
+        secondary: IconButton(
+          icon: const Icon(Icons.schedule_rounded),
+          tooltip: 'غيّر الوقت',
+          onPressed: () async {
+            final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: r.hour, minute: r.minute));
+            if (t != null) {
+              r.hour = t.hour;
+              r.minute = t.minute;
+              _save();
+            }
+          },
+        ),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('شرب الماء'),
+        subtitle: const Text('10، 1، 4، 7'),
+        value: r.water,
+        onChanged: (v) {
+          r.water = v;
+          _save();
+        },
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('مشي بعد الأكل'),
+        subtitle: const Text('2:30 الظهر و 9 الليل'),
+        value: r.walk,
+        onChanged: (v) {
+          r.walk = v;
+          _save();
+        },
+      ),
+    ]);
   }
 }

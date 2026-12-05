@@ -2,12 +2,15 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 
 import '../anim/figure.dart';
+import '../anim/body_map.dart';
+import '../anim/media.dart';
+import '../data/library.dart';
+import '../logic/dates.dart';
 import '../data/db.dart';
 import '../data/seed.dart';
 import '../ui/theme.dart';
 import '../widgets/common.dart';
 
-const _order = ['push_up_handles', 'pull_up_bar', 'jump_rope', 'bodyweight'];
 
 class ExercisesScreen extends StatefulWidget {
   final AppDb db;
@@ -18,6 +21,33 @@ class ExercisesScreen extends StatefulWidget {
 
 class _ExercisesScreenState extends State<ExercisesScreen> {
   String _q = '';
+  String? _goal; // معرف الهدف
+  String? _muscle; // عضلة مختارة من الخريطة
+  bool _showMap = false;
+  Map<String, int> _week = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadWeek();
+  }
+
+  Future<void> _loadWeek() async {
+    final m = await widget.db.muscleSetsSince(ymd(weekStartSunday(DateTime.now())));
+    if (mounted) setState(() => _week = m);
+  }
+
+  bool _match(Exercise e) {
+    if (_q.isNotEmpty && !(e.name.contains(_q) || e.muscleGroup.contains(_q))) return false;
+    if (_muscle != null && !csvSet(e.muscles).contains(_muscle) && !csvSet(e.muscles2).contains(_muscle)) return false;
+    if (_goal != null) {
+      final g = goals.firstWhere((g) => g.id == _goal);
+      final byCat = g.categories.contains(e.category);
+      final byMuscle = csvSet(e.muscles).intersection(g.muscles).isNotEmpty;
+      if (!byCat && !byMuscle) return false;
+    }
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -25,14 +55,16 @@ class _ExercisesScreenState extends State<ExercisesScreen> {
     return StreamBuilder<List<Exercise>>(
       stream: widget.db.watchExercises(),
       builder: (context, snap) {
-        final list = (snap.data ?? [])
-            .where((e) => _q.isEmpty || e.name.contains(_q) || e.muscleGroup.contains(_q))
-            .toList();
+        final all = snap.data ?? [];
+        final list = all.where(_match).toList();
+        final filtered = _goal != null || _muscle != null || _q.isNotEmpty;
+        final goal = _goal == null ? null : goals.firstWhere((g) => g.id == _goal);
+        final worked = _week.keys.toSet();
         return ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [
             ScreenHeader(
-              kicker: '${snap.data?.length ?? 0} حركة بأدواتك فقط',
+              kicker: '${all.length} حركة بأدواتك ووزن جسمك',
               title: 'الحركات',
               trailing: FilledButton.tonalIcon(
                 icon: const Icon(Icons.add_rounded),
@@ -41,32 +73,112 @@ class _ExercisesScreenState extends State<ExercisesScreen> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: TextField(
                 decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'ابحث باسم الحركة أو العضلة'),
                 onChanged: (v) => setState(() => _q = v.trim()),
               ),
             ),
-            for (final eq in _order)
-              if (list.any((e) => e.equipment == eq))
-                SectionCard(
-                  title: equipmentAr[eq],
-                  trailing: Icon(equipmentIcon(eq), color: c.accent),
-                  child: Column(
-                    children: [
-                      for (final (i, e) in list.where((e) => e.equipment == eq).indexed) ...[
-                        if (i > 0) const Divider(),
-                        _ExerciseRow(db: widget.db, e: e),
-                      ],
-                    ],
+            // الأهداف
+            SizedBox(
+              height: 52,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: FilterChip(
+                      avatar: Icon(Icons.accessibility_new_rounded, size: 18, color: c.accent),
+                      label: Text(_muscle == null ? 'اختر من الجسم' : (muscleNamesAr[_muscle] ?? _muscle!)),
+                      selected: _showMap || _muscle != null,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() => _showMap = !_showMap),
+                    ),
                   ),
-                ),
+                  for (final g in goals)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(g.name),
+                        selected: _goal == g.id,
+                        onSelected: (v) => setState(() {
+                          _goal = v ? g.id : null;
+                          if (v) _muscle = null;
+                        }),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (_showMap)
+              SectionCard(
+                title: 'اضغط على العضلة اللي تبي تمرّنها',
+                trailing: _muscle == null
+                    ? null
+                    : TextButton(onPressed: () => setState(() => _muscle = null), child: const Text('الكل')),
+                child: Column(children: [
+                  BodyMap(
+                    height: 230,
+                    selected: {if (_muscle != null) _muscle!},
+                    secondary: worked,
+                    onTap: (m) => setState(() {
+                      _muscle = _muscle == m ? null : m;
+                      _goal = null;
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                      worked.isEmpty
+                          ? 'العضلات اللي تتمرّن عليها هالأسبوع بتتلوّن هنا.'
+                          : 'الملوّن بخفة: عضلات اشتغلت عليها هالأسبوع.',
+                      style: context.t.bodySmall),
+                ]),
+              ),
+            if (goal != null)
+              SectionCard(tone: goal.id == 'abs' || goal.id == 'fat' ? Tone.butter : Tone.accent, child: Text(goal.hint)),
+            if (filtered)
+              SectionCard(
+                title: list.isEmpty ? 'لا توجد حركات مطابقة' : '${list.length} حركة',
+                child: Column(children: [
+                  for (final (i, e) in (list..sort((a, b) => _lvl(a.level).compareTo(_lvl(b.level)))).indexed) ...[
+                    if (i > 0) const Divider(),
+                    _ExerciseRow(db: widget.db, e: e),
+                  ],
+                ]),
+              )
+            else
+              for (final cat in ['strength', 'abs', 'hiit', 'cardio', 'stretch'])
+                if (list.any((e) => e.category == cat))
+                  SectionCard(
+                    title: categoryNamesAr[cat],
+                    trailing: Icon(_catIcon(cat), color: c.accent),
+                    child: Column(
+                      children: [
+                        for (final (i, e) in list.where((e) => e.category == cat).indexed) ...[
+                          if (i > 0) const Divider(),
+                          _ExerciseRow(db: widget.db, e: e),
+                        ],
+                      ],
+                    ),
+                  ),
           ],
         );
       },
     );
   }
 }
+
+int _lvl(String l) => switch (l) { 'beginner' => 0, 'intermediate' => 1, _ => 2 };
+
+IconData _catIcon(String c) => switch (c) {
+      'hiit' => Icons.local_fire_department_outlined,
+      'abs' => Icons.center_focus_strong_outlined,
+      'cardio' => Icons.directions_run_rounded,
+      'stretch' => Icons.self_improvement_rounded,
+      _ => Icons.fitness_center_rounded,
+    };
 
 IconData equipmentIcon(String eq) => switch (eq) {
       'jump_rope' => Icons.cable,
@@ -88,15 +200,13 @@ class _ExerciseRow extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(children: [
-          Container(
-            decoration: BoxDecoration(color: c.canvas, borderRadius: BorderRadius.circular(12)),
-            child: ExerciseFigure(animKey: e.animKey, size: 56, playing: false),
-          ),
+          ExerciseThumb(imageKey: e.imageKey, animKey: e.animKey, size: 56),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(e.name, style: context.t.titleSmall),
-              Text('${e.muscleGroup}${e.isCustom ? ' · خاصة بك' : ''}', style: context.t.bodySmall),
+              Text('${e.muscleGroup} · ${levelNamesAr[e.level] ?? ''} · ${equipmentAr[e.equipment] ?? ''}${e.isCustom ? ' · خاصة بك' : ''}',
+                  style: context.t.bodySmall),
             ]),
           ),
           if (e.videoUrl != null && e.videoUrl!.isNotEmpty) Icon(Icons.play_circle_outline, color: c.accent),
@@ -140,7 +250,7 @@ Future<Exercise?> pickExercise(BuildContext context, AppDb db, {required String 
                   itemBuilder: (_, i) {
                     final e = items[i];
                     return ListTile(
-                      leading: ExerciseFigure(animKey: e.animKey, size: 44, playing: false),
+                      leading: ExerciseThumb(imageKey: e.imageKey, animKey: e.animKey, size: 44),
                       title: Text(e.name),
                       subtitle: Text('${e.muscleGroup} · ${equipmentAr[e.equipment] ?? ''}'),
                       onTap: () => Navigator.pop(ctx, e),

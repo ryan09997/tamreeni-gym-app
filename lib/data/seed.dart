@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 
 import '../logic/dates.dart';
 import 'db.dart';
+import 'library.dart';
 
 /// مناطق الألم التي يفهمها التطبيق.
 const painRegionsAr = {
@@ -345,22 +346,58 @@ const seedDays = <(String, int, String, List<PE>)>[
   ]),
 ];
 
-ExercisesCompanion _exCompanion(SeedEx e) => ExercisesCompanion.insert(
+ExercisesCompanion _exCompanion(SeedEx e) {
+  final m = seedMeta[e.id];
+  return ExercisesCompanion.insert(
+    id: e.id,
+    name: e.name,
+    equipment: e.equipment,
+    muscleGroup: e.muscle,
+    cues: Value(e.cues),
+    videoHint: Value(e.hint),
+    animKey: Value(e.anim),
+    steps: Value(e.steps.join('\n')),
+    mistakes: Value(e.mistakes.join('\n')),
+    stress: Value(e.stress.join(',')),
+    alternatives: Value(e.alternatives.join(',')),
+    timed: Value(e.timed),
+    imageKey: Value(m?.img ?? ''),
+    muscles: Value(m?.primary.join(',') ?? ''),
+    muscles2: Value(m?.secondary.join(',') ?? ''),
+    category: Value(m?.category ?? 'strength'),
+    level: Value(m?.level ?? 'beginner'),
+    easier: Value(m?.easier ?? ''),
+    harder: Value(m?.harder ?? ''),
+    createdAt: const Value(0),
+    updatedAt: const Value(0),
+  );
+}
+
+ExercisesCompanion _libCompanion(LibEx e) => ExercisesCompanion.insert(
       id: e.id,
       name: e.name,
       equipment: e.equipment,
-      muscleGroup: e.muscle,
-      cues: Value(e.cues),
-      videoHint: Value(e.hint),
+      muscleGroup: e.muscleAr,
+      cues: Value(e.cue),
       animKey: Value(e.anim),
       steps: Value(e.steps.join('\n')),
       mistakes: Value(e.mistakes.join('\n')),
       stress: Value(e.stress.join(',')),
-      alternatives: Value(e.alternatives.join(',')),
       timed: Value(e.timed),
+      imageKey: Value(e.img),
+      muscles: Value(e.primary.join(',')),
+      muscles2: Value(e.secondary.join(',')),
+      category: Value(e.category),
+      level: Value(e.level),
+      easier: Value(e.easier),
+      harder: Value(e.harder),
       createdAt: const Value(0),
       updatedAt: const Value(0),
     );
+
+/// كل حركات المكتبة (الأصلية + الجديدة) كما تُكتب في القاعدة.
+List<ExercisesCompanion> allSeedCompanions() =>
+    [for (final e in seedExercises) _exCompanion(e), for (final e in libraryExercises) _libCompanion(e)];
 
 Future<void> seedDatabase(AppDb db) async {
   final today = ymd(DateTime.now());
@@ -373,8 +410,8 @@ Future<void> seedDatabase(AppDb db) async {
           createdAt: const Value(0),
           updatedAt: const Value(0),
         ));
-    for (final e in seedExercises) {
-      b.insert(db.exercises, _exCompanion(e));
+    for (final c in allSeedCompanions()) {
+      b.insert(db.exercises, c);
     }
     b.insert(
         db.plans,
@@ -433,19 +470,29 @@ Future<void> seedPlanRows(AppDb db, {required int updatedAt}) async {
 
 /// ترقية من النسخة 1: يضيف الشرح والرسوم للحركات الموجودة ويضيف البدائل الجديدة،
 /// دون لمس رابط المقطع أو أي تعديل منك.
-Future<void> seedV2(AppDb db) async {
-  for (final e in seedExercises) {
-    final exists = await (db.select(db.exercises)..where((t) => t.id.equals(e.id))).getSingleOrNull();
+/// ترقية: تضيف الحركات الناقصة وتحدّث بيانات الشرح والصور للحركات الأصلية،
+/// مع الحفاظ على تعديلاتك (الاسم والتلميحات ورابط المقطع لا تتغير).
+Future<void> seedV3(AppDb db) async {
+  for (final c in allSeedCompanions()) {
+    final id = c.id.value;
+    final exists = await (db.select(db.exercises)..where((t) => t.id.equals(id))).getSingleOrNull();
     if (exists == null) {
-      await db.into(db.exercises).insert(_exCompanion(e));
+      await db.into(db.exercises).insert(c);
     } else {
-      await (db.update(db.exercises)..where((t) => t.id.equals(e.id))).write(ExercisesCompanion(
-        animKey: Value(e.anim),
-        steps: Value(e.steps.join('\n')),
-        mistakes: Value(e.mistakes.join('\n')),
-        stress: Value(e.stress.join(',')),
-        alternatives: Value(e.alternatives.join(',')),
-        timed: Value(e.timed),
+      await (db.update(db.exercises)..where((t) => t.id.equals(id))).write(ExercisesCompanion(
+        animKey: c.animKey,
+        steps: exists.steps.isEmpty ? c.steps : const Value.absent(),
+        mistakes: exists.mistakes.isEmpty ? c.mistakes : const Value.absent(),
+        stress: exists.stress.isEmpty ? c.stress : const Value.absent(),
+        alternatives: exists.alternatives.isEmpty ? c.alternatives : const Value.absent(),
+        timed: c.timed,
+        imageKey: c.imageKey,
+        muscles: c.muscles,
+        muscles2: c.muscles2,
+        category: c.category,
+        level: c.level,
+        easier: c.easier,
+        harder: c.harder,
       ));
     }
   }

@@ -144,3 +144,42 @@ alter table public.pain_flags enable row level security;
 drop policy if exists "own rows" on public.pain_flags;
 create policy "own rows" on public.pain_flags for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 create index if not exists pain_flags_updated_idx on public.pain_flags (user_id, updated_at);
+
+-- v0.4: صور وعضلات للحركات، قياسات أكثر، الخطوات، سجل الأكل
+alter table public.exercises add column if not exists image_key text;
+alter table public.exercises add column if not exists muscles text;
+alter table public.exercises add column if not exists muscles2 text;
+alter table public.exercises add column if not exists category text;
+alter table public.exercises add column if not exists level text;
+alter table public.exercises add column if not exists easier text;
+alter table public.exercises add column if not exists harder text;
+alter table public.body_measurements add column if not exists belly_cm double precision;
+alter table public.body_measurements add column if not exists chest_cm double precision;
+alter table public.body_measurements add column if not exists hip_cm double precision;
+alter table public.body_measurements add column if not exists arm_cm double precision;
+
+create table if not exists public.daily_steps (
+  id text primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at bigint not null default 0,
+  updated_at bigint not null default 0,
+  deleted smallint not null default 0,
+  date text, steps integer, source text
+);
+alter table public.daily_steps enable row level security;
+drop policy if exists "own rows" on public.daily_steps;
+create policy "own rows" on public.daily_steps for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+create index if not exists daily_steps_updated_idx on public.daily_steps (user_id, updated_at);
+
+create table if not exists public.food_logs (
+  id text primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at bigint not null default 0,
+  updated_at bigint not null default 0,
+  deleted smallint not null default 0,
+  date text, name text, qty double precision, calories integer, protein_g integer, meal text
+);
+alter table public.food_logs enable row level security;
+drop policy if exists "own rows" on public.food_logs;
+create policy "own rows" on public.food_logs for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+create index if not exists food_logs_updated_idx on public.food_logs (user_id, updated_at);

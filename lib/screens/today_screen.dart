@@ -1,13 +1,18 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 
-import '../anim/figure.dart';
+import '../anim/media.dart';
 import '../data/db.dart';
 import '../data/seed.dart' show painRegionsAr;
 import '../logic/calc.dart';
 import '../logic/dates.dart';
 import '../logic/pain.dart';
+import '../logic/progress.dart';
+import '../core/steps.dart';
+import 'steps_sheet.dart';
+import 'hiit_screen.dart';
 import '../ui/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/pain_sheet.dart';
@@ -31,6 +36,8 @@ class _TodayScreenState extends State<TodayScreen> {
   Map<String, Exercise> _all = {};
   Set<String> _pain = {};
   final Map<String, List<WorkoutLog>> _previous = {};
+  final Map<String, String> _hints = {};
+  int? _todaySteps;
   WorkoutSession? _session;
   int _week = 1;
   bool _loading = true;
@@ -51,6 +58,7 @@ class _TodayScreenState extends State<TodayScreen> {
     final p = await widget.db.profile();
     _week = planWeek(parseYmd(p.startDate), DateTime.now());
     _all = {for (final e in await widget.db.allExercises()) e.id: e};
+    _loadSteps();
     _painSub = widget.db.watchActivePain().listen((l) {
       if (mounted) setState(() => _pain = l.map((e) => e.region).toSet());
     });
@@ -61,6 +69,25 @@ class _TodayScreenState extends State<TodayScreen> {
       }
       _watchDay();
     });
+  }
+
+  Future<void> _loadSteps() async {
+    final synced = await StepsService.sync(widget.db, days: 3);
+    final rows = await widget.db.watchStepsSince(_today).first;
+    if (mounted) setState(() => _todaySteps = synced ?? rows.where((r) => r.date == _today).firstOrNull?.steps);
+  }
+
+  Future<void> _applyHint(PlanExercise pe, Exercise ex) async {
+    final h = _hints[pe.id] ?? '';
+    if (h.contains('الأصعب') && ex.harder.isNotEmpty) {
+      await widget.db.updatePlanExercise(pe.id, PlanExercisesCompanion(exerciseId: Value(ex.harder)));
+    } else if (pe.seconds != null) {
+      await widget.db.updatePlanExercise(pe.id, PlanExercisesCompanion(seconds: Value(pe.seconds! + 10)));
+    } else {
+      await widget.db.updatePlanExercise(pe.id,
+          PlanExercisesCompanion(repsMin: Value((pe.repsMin ?? 8) + 2), repsMax: Value((pe.repsMax ?? 12) + 2)));
+    }
+    if (mounted) toast(context, 'تم! هدفك الجديد في الخطة.');
   }
 
   void _watchDay() {
@@ -76,8 +103,11 @@ class _TodayScreenState extends State<TodayScreen> {
       _raw = items;
       _all = {for (final e in await widget.db.allExercises()) e.id: e};
       _session = await widget.db.existingSession(_today, id);
-      for (final (_, ex) in items) {
+      _hints.clear();
+      for (final (pe, ex) in items) {
         _previous[ex.id] ??= await widget.db.lastPerformance(ex.id, _today);
+        final h = progressionHint(pe, ex, await widget.db.recentSessionsFor(ex.id));
+        if (h != null) _hints[pe.id] = h;
       }
       if (mounted) setState(() => _loading = false);
     });
@@ -94,6 +124,7 @@ class _TodayScreenState extends State<TodayScreen> {
   Future<void> _refresh() async {
     _previous.clear();
     _watchDay();
+    await _loadSteps();
   }
 
   Future<void> _startWarmup() async {
@@ -189,7 +220,22 @@ class _TodayScreenState extends State<TodayScreen> {
               Dots(done: cycleWeek, total: 8, size: 12),
               const SizedBox(height: 14),
               Row(children: [
-                StatTile(icon: Icons.directions_walk, value: '${stepsTargetForWeek(_week)}', label: 'خطوة يوميًا'),
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () async {
+                      await showStepsSheet(context, widget.db, stepsTargetForWeek(_week));
+                      _loadSteps();
+                    },
+                    child: Row(children: [
+                      StatTile(
+                        icon: Icons.directions_walk,
+                        value: _todaySteps == null ? '${stepsTargetForWeek(_week)}' : '$_todaySteps',
+                        label: _todaySteps == null ? 'هدف الخطوات · اضغط' : 'من ${stepsTargetForWeek(_week)} خطوة',
+                      ),
+                    ]),
+                  ),
+                ),
                 const SizedBox(width: 8),
                 StatTile(
                     icon: Icons.timer_outlined,
@@ -264,7 +310,19 @@ class _TodayScreenState extends State<TodayScreen> {
             const SectionCard(
               title: 'خذها بهدوء اليوم',
               child: Text('مشي 30–40 دقيقة بوتيرة مريحة، أو راحة تامة. وإن أردت التمرين اليوم فاختر جلسة من الأعلى.'),
-            )
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+              icon: const Icon(Icons.timer_outlined),
+              label: const Text('مؤقت HIIT / تاباتا'),
+              onPressed: () => Navigator.of(context)
+                  .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => HiitScreen(db: widget.db))),
+            ),
+          ),
+          if (day == null)
+            const SizedBox.shrink()
           else ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 10, 8, 2),
@@ -315,14 +373,9 @@ class _TodayScreenState extends State<TodayScreen> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
             child: Row(children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(color: c.canvas, borderRadius: BorderRadius.circular(14)),
-                child: Opacity(
-                  opacity: muted ? 0.35 : 1,
-                  child: ExerciseFigure(animKey: ex.animKey, size: 64, playing: false),
-                ),
+              Opacity(
+                opacity: muted ? 0.35 : 1,
+                child: ExerciseThumb(imageKey: ex.imageKey, animKey: ex.animKey, size: 64),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -343,6 +396,15 @@ class _TodayScreenState extends State<TodayScreen> {
                         style: context.t.bodyMedium?.copyWith(color: c.inkMuted)),
                     Text(_prevText(_previous[ex.id] ?? const []),
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: context.t.bodySmall),
+                    if (_hints[r.pe.id] != null && !r.replaced)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: InkWell(
+                          onTap: () => _applyHint(r.pe, ex),
+                          child: Text('↑ جاهز تزيد: ${_hints[r.pe.id]} · اضغط للتطبيق',
+                              style: context.t.labelSmall?.copyWith(color: c.accent)),
+                        ),
+                      ),
                   ],
                 ]),
               ),

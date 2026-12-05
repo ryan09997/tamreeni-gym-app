@@ -2,8 +2,9 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 
-import '../anim/figure.dart';
+import '../anim/media.dart';
 import '../data/db.dart';
+import '../data/templates.dart';
 import '../logic/dates.dart';
 import '../ui/theme.dart';
 import '../widgets/common.dart';
@@ -126,6 +127,106 @@ class _PlanEditorScreenState extends State<PlanEditorScreen> {
     );
   }
 
+  Future<void> _plansSheet() async {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StreamBuilder<List<Plan>>(
+        stream: widget.db.watchPlans(),
+        builder: (ctx, snap) {
+          final plans = snap.data ?? [];
+          return ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+            Text('جداولي', style: ctx.t.titleLarge),
+            const SizedBox(height: 4),
+            Text('الجدول المفعّل هو اللي يظهر في "تمرين اليوم". سجلّك يبقى مهما بدّلت.', style: ctx.t.bodySmall),
+            const SizedBox(height: 8),
+            for (final p in plans)
+              Card(
+                elevation: 0,
+                color: p.isActive ? ctx.c.accentTint : ctx.c.card,
+                child: ListTile(
+                  leading: Icon(p.isActive ? Icons.radio_button_checked : Icons.radio_button_off, color: ctx.c.accent),
+                  title: Text(p.name),
+                  subtitle: Text(p.isActive ? 'مفعّل الآن' : 'اضغط للتفعيل'),
+                  onTap: () async {
+                    await widget.db.setActivePlan(p.id);
+                    if (mounted) setState(() => _dayId = null);
+                  },
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (v) async {
+                      if (v == 'rename') {
+                        final t = TextEditingController(text: p.name);
+                        final name = await showDialog<String>(
+                          context: ctx,
+                          builder: (d) => AlertDialog(
+                            title: const Text('اسم الجدول'),
+                            content: TextField(controller: t, autofocus: true),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+                              FilledButton(onPressed: () => Navigator.pop(d, t.text.trim()), child: const Text('حفظ')),
+                            ],
+                          ),
+                        );
+                        if (name != null && name.isNotEmpty) await widget.db.renamePlan(p.id, name);
+                      } else if (v == 'copy') {
+                        await widget.db.createPlan('${p.name} (نسخة)', copyFrom: p.id);
+                        if (mounted) setState(() => _dayId = null);
+                      } else if (v == 'delete') {
+                        await widget.db.deletePlan(p.id);
+                        if (mounted) setState(() => _dayId = null);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'rename', child: Text('غيّر الاسم')),
+                      const PopupMenuItem(value: 'copy', child: Text('انسخه لجدول جديد')),
+                      if (p.id != 'plan_home_v1') const PopupMenuItem(value: 'delete', child: Text('احذف')),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+            Text('جدول جديد من قالب', style: ctx.t.titleMedium),
+            const SizedBox(height: 6),
+            for (final t in planTemplates)
+              Card(
+                elevation: 0,
+                color: ctx.c.card,
+                child: ListTile(
+                  leading: Icon(t.id == 'blank' ? Icons.add_box_outlined : Icons.auto_awesome_outlined, color: ctx.c.accent),
+                  title: Text(t.name),
+                  subtitle: Text(t.desc),
+                  onTap: () async {
+                    await widget.db.createPlan(t.name, template: t.id == 'blank' ? null : t);
+                    if (mounted) setState(() => _dayId = null);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (mounted) toast(context, 'أنشأنا "${t.name}" وفعّلناه. عدّله كما تحب.');
+                  },
+                ),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+
+  Future<void> _variant(PlanExercise pe, Exercise ex, bool harder) async {
+    final id = harder ? ex.harder : ex.easier;
+    if (id.isEmpty) return toast(context, harder ? 'لا توجد نسخة أصعب مسجلة لهذه الحركة' : 'لا توجد نسخة أسهل مسجلة لهذه الحركة');
+    final other = await widget.db.exerciseById(id);
+    if (other == null) return;
+    await widget.db.updatePlanExercise(
+      pe.id,
+      PlanExercisesCompanion(
+        exerciseId: Value(other.id),
+        seconds: Value(other.timed ? (pe.seconds ?? 30) : null),
+        repsMin: Value(other.timed ? null : (pe.repsMin ?? 8)),
+        repsMax: Value(other.timed ? null : (pe.repsMax ?? 12)),
+      ),
+    );
+    if (mounted) toast(context, 'صارت: ${other.name}');
+  }
+
   Widget _num(TextEditingController c, String label) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: TextField(controller: c, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: label)),
@@ -136,11 +237,31 @@ class _PlanEditorScreenState extends State<PlanEditorScreen> {
     final c = context.c;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('تعديل الخطة'),
+        title: StreamBuilder<List<Plan>>(
+          stream: widget.db.watchPlans(),
+          builder: (context, snap) {
+            final active = (snap.data ?? []).where((p) => p.isActive).firstOrNull;
+            return InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: _plansSheet,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text('تعديل الجدول', style: context.t.bodySmall),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(child: Text(active?.name ?? '', overflow: TextOverflow.ellipsis, style: context.t.titleMedium)),
+                    const Icon(Icons.expand_more_rounded),
+                  ]),
+                ]),
+              ),
+            );
+          },
+        ),
         backgroundColor: c.canvas,
         actions: [
           PopupMenuButton<String>(
             onSelected: (v) async {
+              if (v == 'plans') return _plansSheet();
               if (v == 'reset') {
                 final ok = await showDialog<bool>(
                   context: context,
@@ -159,7 +280,10 @@ class _PlanEditorScreenState extends State<PlanEditorScreen> {
                 }
               }
             },
-            itemBuilder: (_) => const [PopupMenuItem(value: 'reset', child: Text('إعادة الخطة الأصلية'))],
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'plans', child: Text('جداولي وقوالب جاهزة')),
+              PopupMenuItem(value: 'reset', child: Text('إعادة الخطة الأصلية')),
+            ],
           ),
         ],
       ),
@@ -230,6 +354,39 @@ class _PlanEditorScreenState extends State<PlanEditorScreen> {
                     ]),
                   ),
                 if (day != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                    child: Row(children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.south_rounded, size: 18),
+                          label: const Text('اليوم أسهل'),
+                          onPressed: () async {
+                            await widget.db.adjustDayIntensity(day.id, -1);
+                            if (context.mounted) toast(context, 'خففنا اليوم: مجموعة أقل وراحة أطول');
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.north_rounded, size: 18),
+                          label: const Text('اليوم أصعب'),
+                          onPressed: () async {
+                            await widget.db.adjustDayIntensity(day.id, 1);
+                            if (context.mounted) toast(context, 'زدنا الشدة: مجموعة أكثر وراحة أقصر');
+                          },
+                        ),
+                      ),
+                    ]),
+                  ),
+                if (days.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text('هذا الجدول فاضي. اضغط "+ يوم" فوق لإضافة أول جلسة.',
+                        textAlign: TextAlign.center, style: context.t.bodyMedium),
+                  ),
+                if (day != null)
                   Expanded(
                     child: StreamBuilder<List<(PlanExercise, Exercise)>>(
                       stream: widget.db.watchDayExercises(day.id),
@@ -260,26 +417,43 @@ class _PlanEditorScreenState extends State<PlanEditorScreen> {
                               ),
                               child: ListTile(
                                 contentPadding: const EdgeInsetsDirectional.only(start: 8, end: 4),
-                                leading: ExerciseFigure(animKey: ex.animKey, size: 48, playing: false),
+                                leading: ExerciseThumb(imageKey: ex.imageKey, animKey: ex.animKey, size: 48),
                                 title: Text(ex.name, style: context.t.titleSmall),
                                 subtitle: Text('$target · راحة ${pe.restSec} ث'),
                                 onTap: () => _editTargets(pe, ex),
                                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  IconButton(
-                                    tooltip: 'بدّل',
-                                    icon: const Icon(Icons.swap_horiz_rounded),
-                                    onPressed: () async {
-                                      final pick = await pickExercise(context, widget.db, title: 'بدّل ${ex.name} بـ');
-                                      if (pick != null) {
-                                        await widget.db.updatePlanExercise(pe.id,
-                                            PlanExercisesCompanion(exerciseId: Value(pick.id)));
+                                  PopupMenuButton<String>(
+                                    tooltip: 'خيارات',
+                                    onSelected: (v) async {
+                                      if (v == 'swap') {
+                                        final pick = await pickExercise(context, widget.db, title: 'بدّل ${ex.name} بـ');
+                                        if (pick != null) {
+                                          await widget.db.updatePlanExercise(
+                                              pe.id,
+                                              PlanExercisesCompanion(
+                                                exerciseId: Value(pick.id),
+                                                seconds: Value(pick.timed ? (pe.seconds ?? 30) : null),
+                                                repsMin: Value(pick.timed ? null : (pe.repsMin ?? 8)),
+                                                repsMax: Value(pick.timed ? null : (pe.repsMax ?? 12)),
+                                              ));
+                                        }
+                                      } else if (v == 'easier') {
+                                        await _variant(pe, ex, false);
+                                      } else if (v == 'harder') {
+                                        await _variant(pe, ex, true);
+                                      } else if (v == 'info') {
+                                        showExerciseSheet(context, widget.db, ex);
+                                      } else if (v == 'delete') {
+                                        await widget.db.removePlanExercise(pe.id);
                                       }
                                     },
-                                  ),
-                                  IconButton(
-                                    tooltip: 'احذف',
-                                    icon: Icon(Icons.remove_circle_outline, color: c.danger),
-                                    onPressed: () => widget.db.removePlanExercise(pe.id),
+                                    itemBuilder: (_) => [
+                                      const PopupMenuItem(value: 'swap', child: Text('بدّل بحركة أخرى')),
+                                      if (ex.easier.isNotEmpty) const PopupMenuItem(value: 'easier', child: Text('نسخة أسهل')),
+                                      if (ex.harder.isNotEmpty) const PopupMenuItem(value: 'harder', child: Text('نسخة أصعب')),
+                                      const PopupMenuItem(value: 'info', child: Text('الشرح')),
+                                      const PopupMenuItem(value: 'delete', child: Text('احذف من اليوم')),
+                                    ],
                                   ),
                                   ReorderableDragStartListener(
                                     index: i,

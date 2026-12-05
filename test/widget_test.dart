@@ -18,7 +18,7 @@ void main() {
     expect(dir, TextDirection.rtl);
     expect(find.textContaining('الأسبوع 1 من 8'), findsOneWidget);
 
-    for (final tab in ['الأكل', 'الوزن', 'الحركات', 'المزيد']) {
+    for (final tab in ['الأكل', 'جسمي', 'الحركات', 'المزيد']) {
       await tester.tap(find.text(tab).last);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await tester.pump();
@@ -29,8 +29,8 @@ void main() {
     await tester.tap(find.text('الحركات').last);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pump();
-    expect(find.textContaining('حركة بأدواتك فقط'), findsOneWidget);
-    expect(find.text('مقابض بوش أب'), findsWidgets);
+    expect(find.textContaining('حركة بأدواتك ووزن جسمك'), findsOneWidget);
+    expect(find.text('قوة'), findsWidgets);
 
     // نغلق القاعدة خارج منطقة الاختبار الوهمية للوقت
     await tester.pumpWidget(const SizedBox());
