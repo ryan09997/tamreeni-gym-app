@@ -32,3 +32,20 @@ jobs:
       - run: flutter build windows --release
       - uses: actions/upload-artifact@v4
         with: { name: tamreeni-windows, path: build/windows/x64/runner/Release/ }
+  release:
+    # ينشر الملفين في صفحة Releases داخل المستودع الخاص (أسهل للتنزيل من الجوال)
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          cd tamreeni-windows && zip -qr ../tamreeni-windows.zip . && cd ..
+          cp tamreeni-android-apk/app-release.apk tamreeni.apk
+          VER=$(date +%Y.%m.%d)-${GITHUB_RUN_NUMBER}
+          gh release create "v$VER" tamreeni.apk tamreeni-windows.zip \
+            --repo "$GITHUB_REPOSITORY" --title "تمريني $VER" \
+            --notes "APK للجوال (tamreeni.apk) وملف ويندوز مضغوط (فك الضغط ثم شغّل gym_app.exe)."
+        env:
+          GH_TOKEN: ${{ github.token }}
