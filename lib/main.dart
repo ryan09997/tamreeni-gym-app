@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'core/errors.dart';
+import 'core/sound.dart';
 import 'data/db.dart';
 import 'ui/theme.dart';
 import 'widgets/common.dart';
@@ -11,8 +13,18 @@ import 'screens/today_screen.dart';
 import 'screens/weight_screen.dart';
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(GymApp(db: AppDb()));
+  runGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    installErrorHandlers();
+    await ErrorLog.init();
+    final db = AppDb();
+    try {
+      Sound.enabled = (await db.getSetting('sound')) != 'off';
+    } catch (e, s) {
+      ErrorLog.add(e, s, where: 'settings');
+    }
+    runApp(GymApp(db: db));
+  });
 }
 
 class GymApp extends StatelessWidget {

@@ -9,7 +9,8 @@ void main() {
   test('البيانات الأولية: الحركات والخطة المنزلية بلا دمبل', () async {
     final db = memDb();
     final ex = await db.select(db.exercises).get();
-    expect(ex.length, 23);
+    expect(ex.length, 31);
+    expect(ex.every((e) => e.animKey.isNotEmpty && e.steps.isNotEmpty), isTrue);
     expect(ex.every((e) => ['push_up_handles', 'jump_rope', 'pull_up_bar', 'bodyweight'].contains(e.equipment)), isTrue);
     expect(ex.any((e) => e.name.contains('دمبل')), isFalse);
     final days = await db.activePlanDays();

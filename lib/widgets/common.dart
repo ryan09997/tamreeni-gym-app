@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../anim/figure.dart';
 import '../data/db.dart';
+import '../data/seed.dart' show painRegionsAr;
+import '../screens/exercises_screen.dart' show showCustomExerciseDialog;
 import '../ui/theme.dart';
 
 /// يطلب رقمًا صحيحًا من المستخدم.
@@ -109,7 +112,10 @@ class BigNumber extends StatelessWidget {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label, style: context.t.bodySmall),
         Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          Text(value, style: context.t.displaySmall?.copyWith(color: color)),
+          Flexible(
+            child: Text(value,
+                maxLines: 2, overflow: TextOverflow.ellipsis, style: context.t.displaySmall?.copyWith(color: color)),
+          ),
           if (unit != null) ...[
             const SizedBox(width: 6),
             Text(unit!, style: context.t.bodySmall),
@@ -232,33 +238,94 @@ const equipmentAr = {
   'bodyweight': 'وزن الجسم',
 };
 
-/// صفحة سفلية بتفاصيل الحركة ورابط المقطع.
+/// صفحة سفلية بتفاصيل الحركة: رسم متحرك، وخطوات، وأخطاء شائعة، ورابط مقطع.
 Future<void> showExerciseSheet(BuildContext context, AppDb db, Exercise e) {
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(ctx).viewInsets.bottom),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    builder: (ctx) {
+      final c = ctx.c;
+      final steps = e.steps.split('\n').where((s) => s.trim().isNotEmpty).toList();
+      final mistakes = e.mistakes.split('\n').where((s) => s.trim().isNotEmpty).toList();
+      final stress = e.stress.split(',').where((s) => s.isNotEmpty).map((s) => painRegionsAr[s] ?? s).toList();
+      return DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.85,
+        maxChildSize: 0.95,
+        builder: (_, scroll) => ListView(
+          controller: scroll,
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(ctx).viewInsets.bottom),
           children: [
-            Text(e.name, style: ctx.t.headlineSmall),
-            const SizedBox(height: 4),
-            Wrap(spacing: 6, children: [
+            Center(
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: c.card, shape: BoxShape.circle, border: Border.all(color: c.hairline)),
+                child: ExerciseFigure(animKey: e.animKey, size: 180),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: Text(e.name, style: ctx.t.headlineSmall)),
+              IconButton(
+                tooltip: 'تعديل',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  await showCustomExerciseDialog(context, db, edit: e);
+                },
+              ),
+            ]),
+            Wrap(spacing: 6, runSpacing: 6, children: [
               Chip(label: Text(equipmentAr[e.equipment] ?? e.equipment)),
               Chip(label: Text(e.muscleGroup)),
+              if (e.timed) const Chip(label: Text('بالثواني')),
             ]),
-            const SizedBox(height: 8),
-            Text('طريقة الأداء', style: ctx.t.titleSmall),
-            const SizedBox(height: 4),
-            Text(e.cues),
-            const SizedBox(height: 10),
-            Text('ماذا يعرض المقطع التوضيحي', style: ctx.t.titleSmall),
-            const SizedBox(height: 4),
-            Text(e.videoHint, style: ctx.t.bodyMedium?.copyWith(color: ctx.c.inkMuted)),
             const SizedBox(height: 12),
+            if (steps.isNotEmpty) ...[
+              Text('الخطوات', style: ctx.t.titleSmall),
+              const SizedBox(height: 6),
+              for (final (i, st) in steps.indexed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: c.accentTint, shape: BoxShape.circle),
+                      child: Text('${i + 1}', style: ctx.t.labelMedium?.copyWith(color: c.accent)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(st)),
+                  ]),
+                ),
+              const SizedBox(height: 8),
+            ] else ...[
+              Text('طريقة الأداء', style: ctx.t.titleSmall),
+              const SizedBox(height: 4),
+              Text(e.cues),
+              const SizedBox(height: 8),
+            ],
+            if (mistakes.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(color: c.peachTint, borderRadius: BorderRadius.circular(14)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('تجنّب', style: ctx.t.titleSmall?.copyWith(color: c.peachInk)),
+                  for (final m in mistakes) Text('• $m', style: TextStyle(color: c.peachInk)),
+                ]),
+              ),
+            if (steps.isNotEmpty && e.cues.isNotEmpty)
+              FoldCardInline(title: 'تفاصيل أكثر', child: Text(e.cues)),
+            if (stress.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text('تضغط على: ${stress.join('، ')} (تُستبدل تلقائيًا عند تفعيل "عندي ألم")',
+                    style: ctx.t.bodySmall),
+              ),
+            const SizedBox(height: 4),
             Wrap(spacing: 8, runSpacing: 8, children: [
               if (e.videoUrl != null && e.videoUrl!.isNotEmpty)
                 FilledButton.icon(
@@ -270,16 +337,16 @@ Future<void> showExerciseSheet(BuildContext context, AppDb db, Exercise e) {
                 icon: const Icon(Icons.link),
                 label: Text(e.videoUrl == null || e.videoUrl!.isEmpty ? 'أضف رابط مقطع' : 'غيّر الرابط'),
                 onPressed: () async {
-                  final c = TextEditingController(text: e.videoUrl ?? '');
+                  final ctrl = TextEditingController(text: e.videoUrl ?? '');
                   final url = await showDialog<String>(
                     context: ctx,
                     builder: (d) => AlertDialog(
                       title: const Text('رابط المقطع (YouTube أو غيره)'),
                       content: TextField(
-                          controller: c, textDirection: TextDirection.ltr, keyboardType: TextInputType.url),
+                          controller: ctrl, textDirection: TextDirection.ltr, keyboardType: TextInputType.url),
                       actions: [
                         TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-                        FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('حفظ')),
+                        FilledButton(onPressed: () => Navigator.pop(d, ctrl.text.trim()), child: const Text('حفظ')),
                       ],
                     ),
                   );
@@ -292,7 +359,25 @@ Future<void> showExerciseSheet(BuildContext context, AppDb db, Exercise e) {
             ]),
           ],
         ),
-      ),
-    ),
+      );
+    },
   );
+}
+
+/// قسم قابل للطي داخل صفحة (بلا هامش البطاقة).
+class FoldCardInline extends StatelessWidget {
+  final String title;
+  final Widget child;
+  const FoldCardInline({super.key, required this.title, required this.child});
+  @override
+  Widget build(BuildContext context) => Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(bottom: 8),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          title: Text(title, style: context.t.titleSmall),
+          children: [child],
+        ),
+      );
 }

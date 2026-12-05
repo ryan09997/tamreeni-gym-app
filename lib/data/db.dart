@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import '../logic/dates.dart';
 import 'seed.dart';
 
 part 'db.g.dart';
@@ -46,6 +47,21 @@ class Exercises extends Table with SyncCols {
   TextColumn get videoUrl => text().nullable()();
   TextColumn get cues => text().withDefault(const Constant(''))();
   TextColumn get location => text().withDefault(const Constant('home'))();
+  // 0.3: شرح مدمج ومرونة
+  TextColumn get animKey => text().withDefault(const Constant(''))();
+  TextColumn get steps => text().withDefault(const Constant(''))(); // سطر لكل خطوة
+  TextColumn get mistakes => text().withDefault(const Constant(''))();
+  TextColumn get stress => text().withDefault(const Constant(''))(); // مناطق الضغط: wrist,knee...
+  TextColumn get alternatives => text().withDefault(const Constant(''))(); // معرفات البدائل
+  BoolColumn get timed => boolean().withDefault(const Constant(false))();
+  BoolColumn get isCustom => boolean().withDefault(const Constant(false))();
+}
+
+/// ألم مؤقت: يستبدل التطبيق الحركات التي تضغط على هذه المنطقة.
+class PainFlags extends Table with SyncCols {
+  TextColumn get region => text()();
+  TextColumn get untilDate => text().nullable()(); // null = حتى تلغيه
+  TextColumn get note => text().withDefault(const Constant(''))();
 }
 
 class Plans extends Table with SyncCols {
@@ -127,6 +143,7 @@ const syncedTables = [
   'workout_logs',
   'daily_nutrition',
   'body_measurements',
+  'pain_flags',
 ];
 
 @DriftDatabase(tables: [
@@ -139,19 +156,33 @@ const syncedTables = [
   WorkoutLogs,
   DailyNutrition,
   BodyMeasurements,
+  PainFlags,
   AppSettings,
 ])
 class AppDb extends _$AppDb {
   AppDb([QueryExecutor? e]) : super(e ?? driftDatabase(name: 'gym_app'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) async {
           await m.createAll();
           await seedDatabase(this);
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.addColumn(exercises, exercises.animKey);
+            await m.addColumn(exercises, exercises.steps);
+            await m.addColumn(exercises, exercises.mistakes);
+            await m.addColumn(exercises, exercises.stress);
+            await m.addColumn(exercises, exercises.alternatives);
+            await m.addColumn(exercises, exercises.timed);
+            await m.addColumn(exercises, exercises.isCustom);
+            await m.createTable(painFlags);
+            await seedV2(this);
+          }
         },
       );
 
@@ -185,6 +216,20 @@ class AppDb extends _$AppDb {
     final days = await (select(planDays)..where((d) => d.planId.equals(plan.id) & d.deleted.equals(false))).get();
     // الترتيب يبدأ من الأحد
     return days..sort((a, b) => (a.weekday % 7).compareTo(b.weekday % 7));
+  }
+
+  Stream<List<PlanDay>> watchPlanDays() => (select(planDays)
+        ..where((d) => d.planId.equals('plan_home_v1') & d.deleted.equals(false)))
+      .watch()
+      .map((l) => l..sort((a, b) => (a.weekday % 7).compareTo(b.weekday % 7)));
+
+  Stream<List<(PlanExercise, Exercise)>> watchDayExercises(String planDayId) {
+    final q = select(planExercises).join([
+      innerJoin(exercises, exercises.id.equalsExp(planExercises.exerciseId)),
+    ])
+      ..where(planExercises.planDayId.equals(planDayId) & planExercises.deleted.equals(false))
+      ..orderBy([OrderingTerm(expression: planExercises.ord)]);
+    return q.watch().map((rows) => rows.map((r) => (r.readTable(planExercises), r.readTable(exercises))).toList());
   }
 
   Future<List<(PlanExercise, Exercise)>> dayExercises(String planDayId) async {
@@ -309,6 +354,113 @@ class AppDb extends _$AppDb {
 
   Future<void> setVideoUrl(String id, String? url) => (update(exercises)..where((t) => t.id.equals(id)))
       .write(ExercisesCompanion(videoUrl: Value(url), updatedAt: Value(nowMs())));
+
+  // ---------- تعديل الخطة ----------
+  Future<Exercise?> exerciseById(String id) =>
+      (select(exercises)..where((e) => e.id.equals(id))).getSingleOrNull();
+
+  Future<List<Exercise>> allExercises() =>
+      (select(exercises)..where((e) => e.deleted.equals(false))..orderBy([(e) => OrderingTerm(expression: e.name)])).get();
+
+  Future<void> addPlanExercise(String dayId, String exerciseId, {bool timed = false}) async {
+    final existing = await (select(planExercises)
+          ..where((p) => p.planDayId.equals(dayId) & p.deleted.equals(false)))
+        .get();
+    final ord = existing.isEmpty ? 0 : existing.map((e) => e.ord).reduce((a, b) => a > b ? a : b) + 1;
+    await into(planExercises).insert(PlanExercisesCompanion.insert(
+      id: newId(),
+      planDayId: dayId,
+      exerciseId: exerciseId,
+      ord: ord,
+      sets: 3,
+      repsMin: Value(timed ? null : 8),
+      repsMax: Value(timed ? null : 12),
+      seconds: Value(timed ? 30 : null),
+      restSec: const Value(60),
+    ));
+  }
+
+  Future<void> removePlanExercise(String id) => updatePlanExercise(id, const PlanExercisesCompanion(deleted: Value(true)));
+
+  Future<void> reorderPlanExercises(List<String> idsInOrder) async {
+    await transaction(() async {
+      for (var i = 0; i < idsInOrder.length; i++) {
+        await updatePlanExercise(idsInOrder[i], PlanExercisesCompanion(ord: Value(i)));
+      }
+    });
+  }
+
+  Future<void> updatePlanDay(String id, PlanDaysCompanion c) =>
+      (update(planDays)..where((t) => t.id.equals(id))).write(c.copyWith(updatedAt: Value(nowMs())));
+
+  Future<String> addPlanDay(int weekday, String title) async {
+    final id = newId();
+    await into(planDays).insert(
+        PlanDaysCompanion.insert(id: id, planId: 'plan_home_v1', weekday: weekday, title: title));
+    return id;
+  }
+
+  Future<void> deletePlanDay(String id) => updatePlanDay(id, const PlanDaysCompanion(deleted: Value(true)));
+
+  /// يرجع الخطة كما كانت في البداية، ويخفي أي يوم أو حركة أضفتها.
+  Future<void> resetPlan() async {
+    final now = nowMs();
+    await transaction(() async {
+      await (update(planDays)..where((d) => d.planId.equals('plan_home_v1')))
+          .write(PlanDaysCompanion(deleted: const Value(true), updatedAt: Value(now)));
+      await (update(planExercises)).write(PlanExercisesCompanion(deleted: const Value(true), updatedAt: Value(now)));
+      await seedPlanRows(this, updatedAt: now + 1);
+    });
+  }
+
+  Future<String> addCustomExercise({
+    required String name,
+    required String equipment,
+    required String muscle,
+    required String cues,
+    required String animKey,
+    required bool timed,
+    required List<String> stress,
+  }) async {
+    final id = 'custom_${newId()}';
+    await into(exercises).insert(ExercisesCompanion.insert(
+      id: id,
+      name: name,
+      equipment: equipment,
+      muscleGroup: muscle,
+      cues: Value(cues),
+      animKey: Value(animKey),
+      timed: Value(timed),
+      stress: Value(stress.join(',')),
+      isCustom: const Value(true),
+    ));
+    return id;
+  }
+
+  Future<void> updateExercise(String id, ExercisesCompanion c) =>
+      (update(exercises)..where((t) => t.id.equals(id))).write(c.copyWith(updatedAt: Value(nowMs())));
+
+  // ---------- الألم ----------
+  Stream<List<PainFlag>> watchActivePain() {
+    final today = ymd(DateTime.now());
+    return (select(painFlags)
+          ..where((p) => p.deleted.equals(false) & (p.untilDate.isNull() | p.untilDate.isBiggerOrEqualValue(today))))
+        .watch();
+  }
+
+  Future<void> setPain(String region, String? untilDate) async {
+    final existing = await (select(painFlags)..where((p) => p.region.equals(region) & p.deleted.equals(false))).get();
+    for (final e in existing) {
+      await (update(painFlags)..where((t) => t.id.equals(e.id)))
+          .write(PainFlagsCompanion(deleted: const Value(true), updatedAt: Value(nowMs())));
+    }
+    await into(painFlags).insert(PainFlagsCompanion.insert(id: newId(), region: region, untilDate: Value(untilDate)));
+  }
+
+  Future<void> clearPain(String region) async {
+    await (update(painFlags)..where((p) => p.region.equals(region) & p.deleted.equals(false)))
+        .write(PainFlagsCompanion(deleted: const Value(true), updatedAt: Value(nowMs())));
+  }
 
   // ---------- تصدير/استيراد عام (للنسخ الاحتياطي والمزامنة) ----------
   Future<List<Map<String, Object?>>> rawRows(String table, {int? updatedAfter}) async {

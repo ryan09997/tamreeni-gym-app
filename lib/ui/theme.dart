@@ -116,7 +116,7 @@ ThemeData buildTheme(Brightness b) {
     textTheme: text,
     scaffoldBackgroundColor: c.canvas,
     extensions: [c],
-    splashFactory: InkSparkle.splashFactory,
+    splashFactory: InkRipple.splashFactory,
     dividerTheme: DividerThemeData(color: c.hairline, thickness: 1, space: 1),
     cardTheme: CardThemeData(
       color: c.card,

@@ -122,3 +122,25 @@ alter table public.body_measurements enable row level security;
 drop policy if exists "own rows" on public.body_measurements;
 create policy "own rows" on public.body_measurements for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 create index if not exists body_measurements_updated_idx on public.body_measurements (user_id, updated_at);
+
+-- v0.3: أعمدة الشرح والحركات الخاصة + جدول الألم
+alter table public.exercises add column if not exists anim_key text;
+alter table public.exercises add column if not exists steps text;
+alter table public.exercises add column if not exists mistakes text;
+alter table public.exercises add column if not exists stress text;
+alter table public.exercises add column if not exists alternatives text;
+alter table public.exercises add column if not exists timed smallint;
+alter table public.exercises add column if not exists is_custom smallint;
+
+create table if not exists public.pain_flags (
+  id text primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at bigint not null default 0,
+  updated_at bigint not null default 0,
+  deleted smallint not null default 0,
+  region text, until_date text, note text
+);
+alter table public.pain_flags enable row level security;
+drop policy if exists "own rows" on public.pain_flags;
+create policy "own rows" on public.pain_flags for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+create index if not exists pain_flags_updated_idx on public.pain_flags (user_id, updated_at);

@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/errors.dart';
+import '../core/sound.dart';
 import '../data/backup.dart';
 import '../data/db.dart';
 import '../logic/calc.dart';
@@ -15,6 +17,8 @@ import '../logic/dates.dart';
 import '../sync/sync_service.dart';
 import '../ui/theme.dart';
 import '../widgets/common.dart';
+import '../widgets/pain_sheet.dart';
+import 'plan_editor_screen.dart';
 
 class MoreScreen extends StatelessWidget {
   final AppDb db;
@@ -57,6 +61,10 @@ class MoreScreen extends StatelessWidget {
               ]),
             ),
             SectionCard(
+              title: 'التمرين',
+              child: _TrainingPanel(db: db),
+            ),
+            SectionCard(
               title: 'المزامنة بين الجوال والكمبيوتر',
               child: _SyncPanel(db: db),
             ),
@@ -88,9 +96,10 @@ class MoreScreen extends StatelessWidget {
                   '• تأكد من تثبيت العقلة قبل كل استخدام، ولا تقفز للنزول.\n'
                   '• لا تجويع ولا حبوب حرق ولا بدل تعرق. نم 7–8 ساعات واشرب 2.5–3 لترات ماء.'),
             ),
+            const _ErrorLogCard(),
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Text('تمريني · النسخة 0.2.0', textAlign: TextAlign.center, style: context.t.bodySmall),
+              child: Text('تمريني · النسخة 0.3.0', textAlign: TextAlign.center, style: context.t.bodySmall),
             ),
           ],
         );
@@ -297,5 +306,84 @@ class _SyncPanelState extends State<_SyncPanel> {
         onPressed: enabled && !_busy ? _sync : null,
       ),
     ]);
+  }
+}
+
+
+/// إعدادات التمرين: الصوت، تعديل الخطة، الألم.
+class _TrainingPanel extends StatefulWidget {
+  final AppDb db;
+  const _TrainingPanel({required this.db});
+  @override
+  State<_TrainingPanel> createState() => _TrainingPanelState();
+}
+
+class _TrainingPanelState extends State<_TrainingPanel> {
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('أصوات المؤقت'),
+        subtitle: const Text('نغمات هادئة عند العد والبداية والنهاية'),
+        value: Sound.enabled,
+        onChanged: (v) async {
+          setState(() => Sound.enabled = v);
+          await widget.db.setSetting('sound', v ? 'on' : 'off');
+          if (v) Sound.play(Sfx.done);
+        },
+      ),
+      const SizedBox(height: 4),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.edit_calendar_outlined),
+        label: const Text('تعديل خطة التمرين'),
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PlanEditorScreen(db: widget.db))),
+      ),
+      const SizedBox(height: 6),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.healing_outlined),
+        label: const Text('عندي ألم: بدّل الحركات مؤقتًا'),
+        onPressed: () => showPainSheet(context, widget.db),
+      ),
+    ]);
+  }
+}
+
+/// سجل الأخطاء: لتشخيص أي شاشة لا تظهر بشكل صحيح.
+class _ErrorLogCard extends StatefulWidget {
+  const _ErrorLogCard();
+  @override
+  State<_ErrorLogCard> createState() => _ErrorLogCardState();
+}
+
+class _ErrorLogCardState extends State<_ErrorLogCard> {
+  @override
+  Widget build(BuildContext context) {
+    final n = ErrorLog.entries.length;
+    return FoldCard(
+      title: n == 0 ? 'سجل الأخطاء · لا شيء' : 'سجل الأخطاء · $n',
+      icon: Icons.bug_report_outlined,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(n == 0
+            ? 'إذا ظهرت شاشة غريبة أو رسالة خطأ، تُحفظ تفاصيلها هنا لترسلها لنا.'
+            : 'آخر خطأ:\n${ErrorLog.entries.last.split('\n').take(4).join('\n')}'),
+        if (n > 0) ...[
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            icon: const Icon(Icons.share_outlined),
+            label: const Text('مشاركة السجل'),
+            onPressed: () => Share.share(ErrorLog.entries.join('\n---\n')),
+          ),
+          const SizedBox(height: 6),
+          OutlinedButton(
+            onPressed: () async {
+              await ErrorLog.clear();
+              setState(() {});
+            },
+            child: const Text('مسح السجل'),
+          ),
+        ],
+      ]),
+    );
   }
 }

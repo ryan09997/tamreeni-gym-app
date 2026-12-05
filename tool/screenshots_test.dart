@@ -7,6 +7,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gym_app/core/sound.dart';
 import 'package:gym_app/data/db.dart';
 import 'package:gym_app/logic/dates.dart';
 import 'package:gym_app/main.dart';
@@ -64,6 +65,7 @@ void main() {
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets('لقطات ${mode.name}', (tester) async {
       await tester.runAsync(loadFonts);
+      Sound.enabled = false;
       tester.view.physicalSize = const Size(412 * 2.5, 915 * 2.5);
       tester.view.devicePixelRatio = 2.5;
       final db = AppDb(NativeDatabase.memory());
@@ -83,12 +85,45 @@ void main() {
         await settle();
         await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_${i + 1}.png'));
       }
-      // جلسة تمرين مع مجموعات مسجلة
+      // تمرين اليوم: علوي A مع وضع ألم الرسغ
       await tester.tap(find.text('تمرين اليوم').last);
       await settle();
       await tester.tap(find.textContaining('علوي A').first);
       await settle();
-      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_6_workout.png'));
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_6_day.png'));
+      await tester.runAsync(() => db.setPain('wrist', null));
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_7_pain.png'));
+      // وضع الجلسة
+      await tester.tap(find.text('ابدأ التمرين'));
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_8_session.png'));
+      await tester.tap(find.textContaining('تمّت').first);
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_9_rest.png'));
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      nav.pop();
+      await settle();
+      // الإحماء
+      await tester.ensureVisible(find.textContaining('الإحماء الموجّه'));
+      await tester.tap(find.textContaining('الإحماء الموجّه'));
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_10_warmup.png'));
+      nav.pop();
+      await settle();
+      // محرر الخطة
+      await tester.scrollUntilVisible(find.text('عدّل الخطة'), 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('عدّل الخطة'));
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_11_editor.png'));
+      nav.pop();
+      await settle();
+      // شرح الحركة
+      await tester.tap(find.text('الحركات').last);
+      await settle();
+      await tester.tap(find.text('بوش أب على المقابض').first);
+      await settle();
+      await expectLater(find.byType(GymApp), matchesGoldenFile('shots/${mode.name}_12_sheet.png'));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 1));
     });
