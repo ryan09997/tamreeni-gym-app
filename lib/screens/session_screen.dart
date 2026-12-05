@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../anim/media.dart';
+import '../core/video.dart';
 import '../core/sound.dart';
 import '../data/db.dart';
 import '../logic/calc.dart';
@@ -426,7 +427,11 @@ class _SessionScreenState extends State<SessionScreen> {
             ),
           ),
         ExerciseMedia(
-            imageKey: _cur.imageKey, animKey: _cur.animKey, height: 230, playing: _phase != _Phase.rest),
+            imageKey: _cur.imageKey,
+            animKey: _cur.animKey,
+            height: 230,
+            playing: _phase != _Phase.rest,
+            onVideo: () => openExerciseVideo(_cur)),
         const SizedBox(height: 12),
         Text(_cur.name, textAlign: TextAlign.center, style: context.t.headlineSmall),
         const SizedBox(height: 4),
@@ -435,7 +440,7 @@ class _SessionScreenState extends State<SessionScreen> {
         if (_r.pe.note.isNotEmpty)
           Text(_r.pe.note, textAlign: TextAlign.center, style: context.t.bodySmall),
         const SizedBox(height: 6),
-        Dots(done: _doneSets, total: _targetSets(_ex), size: 12),
+        Center(child: Dots(done: _doneSets, total: _targetSets(_ex), size: 12)),
         const SizedBox(height: 6),
         if (prev.isNotEmpty)
           Text(

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../anim/body_map.dart';
 import '../anim/media.dart';
+import '../core/video.dart';
 import '../data/library.dart';
 import '../data/db.dart';
 import '../data/seed.dart' show painRegionsAr;
@@ -40,31 +40,37 @@ void toast(BuildContext context, String msg) =>
 
 enum Tone { plain, accent, peach, butter }
 
-/// بطاقة هادئة: لون card وحد رفيع وبلا ظل (انظر DESIGN.md).
+/// بطاقة بأسلوب Apple: سطح أبيض (أو رمادي داكن) بزوايا واسعة وبلا حدود ولا ظل.
+/// إن أُعطيت onTap تنضغط بنعومة.
 class SectionCard extends StatelessWidget {
   final String? title;
   final Widget child;
   final Tone tone;
   final Widget? trailing;
-  const SectionCard({super.key, this.title, required this.child, this.tone = Tone.plain, this.trailing});
+  final VoidCallback? onTap;
+  final EdgeInsetsGeometry padding;
+  const SectionCard({
+    super.key,
+    this.title,
+    required this.child,
+    this.tone = Tone.plain,
+    this.trailing,
+    this.onTap,
+    this.padding = const EdgeInsets.all(18),
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final (bg, border, fg) = switch (tone) {
-      Tone.plain => (c.card, c.hairline, c.ink),
-      Tone.accent => (c.accentTint, c.accentTint, c.ink),
-      Tone.peach => (c.peachTint, c.peachTint, c.peachInk),
-      Tone.butter => (c.butterTint, c.butterTint, c.butterInk),
+    final (bg, fg) = switch (tone) {
+      Tone.plain => (c.card, c.ink),
+      Tone.accent => (c.accentTint, c.ink),
+      Tone.peach => (c.peachTint, c.peachInk),
+      Tone.butter => (c.butterTint, c.butterInk),
     };
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: border),
-      ),
+    Widget body = Container(
+      padding: padding,
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(22)),
       child: DefaultTextStyle.merge(
         style: TextStyle(color: fg),
         child: Column(
@@ -82,28 +88,168 @@ class SectionCard extends StatelessWidget {
         ),
       ),
     );
+    if (onTap != null) body = Pressable(onTap: onTap!, child: body);
+    return Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 6), child: body);
   }
 }
 
-/// عنوان الشاشة: سطر صغير فوق عنوان كبير.
+/// يصغر قليلًا عند اللمس ثم يرجع بنعومة (إحساس iOS).
+class Pressable extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final double scale;
+  const Pressable({super.key, required this.child, required this.onTap, this.scale = 0.97});
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool _down = false;
+  void _set(bool v) {
+    if (_down != v) setState(() => _down = v);
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: widget.onTap == null ? null : (_) => _set(true),
+        onTapUp: widget.onTap == null ? null : (_) => _set(false),
+        onTapCancel: () => _set(false),
+        onTap: widget.onTap == null
+            ? null
+            : () {
+                HapticFeedback.selectionClick();
+                widget.onTap!();
+              },
+        child: AnimatedScale(
+          scale: _down ? widget.scale : 1,
+          duration: Duration(milliseconds: _down ? 90 : 220),
+          curve: _down ? Curves.easeOut : Curves.easeOutBack,
+          child: AnimatedOpacity(
+            opacity: _down ? 0.85 : 1,
+            duration: const Duration(milliseconds: 120),
+            child: widget.child,
+          ),
+        ),
+      );
+}
+
+/// عنوان كبير على طريقة iOS: سطر صغير فوق عنوان عريض.
 class ScreenHeader extends StatelessWidget {
   final String kicker, title;
   final Widget? trailing;
   const ScreenHeader({super.key, required this.kicker, required this.title, this.trailing});
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+        padding: const EdgeInsets.fromLTRB(20, 18, 16, 10),
         child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(kicker, style: context.t.bodySmall),
+              Text(kicker.toUpperCase(),
+                  style: context.t.labelMedium?.copyWith(color: context.c.inkMuted, fontWeight: FontWeight.w600)),
               const SizedBox(height: 2),
-              Text(title, style: context.t.headlineSmall),
+              Text(title, style: context.t.displaySmall),
             ]),
           ),
           if (trailing != null) trailing!,
         ]),
       );
+}
+
+/// عنوان قسم صغير فوق مجموعة بطاقات (مثل إعدادات iOS).
+class GroupLabel extends StatelessWidget {
+  final String text;
+  final Widget? trailing;
+  const GroupLabel(this.text, {super.key, this.trailing});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 12, 4),
+        child: Row(children: [
+          Expanded(child: Text(text, style: context.t.titleLarge)),
+          if (trailing != null) trailing!,
+        ]),
+      );
+}
+
+/// زر كبير بعرض كامل.
+class BigButton extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final bool secondary;
+  final Color? color, foreground;
+  const BigButton({
+    super.key,
+    required this.label,
+    this.icon,
+    required this.onPressed,
+    this.secondary = false,
+    this.color,
+    this.foreground,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final bg = color ?? (secondary ? c.cardStrong : c.accent);
+    final fg = foreground ?? (secondary ? c.ink : Colors.white);
+    return Pressable(
+      onTap: onPressed,
+      child: Container(
+        height: 58,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(29)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (icon != null) ...[Icon(icon, color: fg, size: 24), const SizedBox(width: 8)],
+          Flexible(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.t.labelLarge?.copyWith(color: fg, fontSize: 18)),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// مربع كبير ملوّن بأيقونة وعنوان (اختصارات الشاشة).
+class ActionTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Color color;
+  final VoidCallback onTap;
+  const ActionTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    required this.color,
+    required this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Pressable(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(22)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(13)),
+            child: Icon(icon, color: Colors.white, size: 26),
+          ),
+          const SizedBox(height: 12),
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.t.titleMedium),
+          if (subtitle != null)
+            Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.t.bodySmall),
+        ]),
+      ),
+    );
+  }
 }
 
 /// رقم كبير مع تسمية: يجيب عن سؤال الشاشة الأساسي.
@@ -138,17 +284,17 @@ class StatTile extends StatelessWidget {
     final c = context.c;
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         decoration: BoxDecoration(
-          color: c.canvas.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(14),
+          color: c.cardStrong.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(16),
         ),
         child: Row(children: [
-          Icon(icon, size: 20, color: c.accent),
+          Icon(icon, size: 22, color: c.accent),
           const SizedBox(width: 8),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(value, style: context.t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(value, style: context.t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
               Text(label, style: context.t.labelSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
             ]),
           ),
@@ -206,9 +352,9 @@ class FoldCard extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tone == Tone.plain ? c.hairline : bg),
+        borderRadius: BorderRadius.circular(22),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
@@ -261,8 +407,18 @@ Future<void> showExerciseSheet(BuildContext context, AppDb db, Exercise e) {
           controller: scroll,
           padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(ctx).viewInsets.bottom),
           children: [
-            ExerciseMedia(imageKey: e.imageKey, animKey: e.animKey, height: 220),
+            ExerciseMedia(
+                imageKey: e.imageKey, animKey: e.animKey, height: 240, onVideo: () => openExerciseVideo(e)),
             const SizedBox(height: 12),
+            BigButton(
+              label: 'شاهد طريقة الأداء بالفيديو',
+              icon: Icons.play_circle_fill_rounded,
+              onPressed: () async {
+                final ok = await openExerciseVideo(e);
+                if (!ok && ctx.mounted) toast(ctx, 'ما قدرت أفتح يوتيوب. تأكد من الإنترنت.');
+              },
+            ),
+            const SizedBox(height: 14),
             Row(children: [
               Expanded(child: Text(e.name, style: ctx.t.headlineSmall)),
               IconButton(
@@ -378,15 +534,9 @@ Future<void> showExerciseSheet(BuildContext context, AppDb db, Exercise e) {
               ),
             const SizedBox(height: 4),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              if (e.videoUrl != null && e.videoUrl!.isNotEmpty)
-                FilledButton.icon(
-                  icon: const Icon(Icons.play_circle),
-                  label: const Text('افتح المقطع'),
-                  onPressed: () => launchUrl(Uri.parse(e.videoUrl!), mode: LaunchMode.externalApplication),
-                ),
-              OutlinedButton.icon(
+              TextButton.icon(
                 icon: const Icon(Icons.link),
-                label: Text(e.videoUrl == null || e.videoUrl!.isEmpty ? 'أضف رابط مقطع' : 'غيّر الرابط'),
+                label: Text(e.videoUrl == null || e.videoUrl!.isEmpty ? 'ثبّت مقطعًا تفضّله لهذه الحركة' : 'غيّر المقطع المثبّت'),
                 onPressed: () async {
                   final ctrl = TextEditingController(text: e.videoUrl ?? '');
                   final url = await showDialog<String>(

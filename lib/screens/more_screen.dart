@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/errors.dart';
+import '../core/food_ai.dart';
 import '../core/reminders.dart';
 import '../core/sound.dart';
 import '../data/backup.dart';
@@ -19,6 +20,7 @@ import '../sync/sync_service.dart';
 import '../ui/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/pain_sheet.dart';
+import 'food_photo_screen.dart' show KeySetup;
 import 'plan_editor_screen.dart';
 
 class MoreScreen extends StatelessWidget {
@@ -66,6 +68,29 @@ class MoreScreen extends StatelessWidget {
               child: _TrainingPanel(db: db),
             ),
             SectionCard(
+              title: 'تصوير الأكل (Gemini)',
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                FutureBuilder<String?>(
+                  future: FoodAi.apiKey(db),
+                  builder: (_, k) => Text(k.data == null
+                      ? 'غير مفعّل. يحتاج مفتاحًا مجانيًا من Google مرة وحدة.'
+                      : 'مفعّل. المفتاح محفوظ على هذا الجهاز فقط.'),
+                ),
+                const SizedBox(height: 10),
+                BigButton(
+                  label: 'إعداد المفتاح',
+                  icon: Icons.key_rounded,
+                  secondary: true,
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (ctx) => Scaffold(
+                      appBar: AppBar(title: const Text('مفتاح Gemini')),
+                      body: KeySetup(db: db, onSaved: () => Navigator.pop(ctx)),
+                    ),
+                  )),
+                ),
+              ]),
+            ),
+            SectionCard(
               title: 'التذكيرات',
               child: _RemindersPanel(db: db),
             ),
@@ -104,7 +129,7 @@ class MoreScreen extends StatelessWidget {
             const _ErrorLogCard(),
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Text('تمريني · النسخة 0.4.0', textAlign: TextAlign.center, style: context.t.bodySmall),
+              child: Text('تمريني · النسخة 0.5.0', textAlign: TextAlign.center, style: context.t.bodySmall),
             ),
           ],
         );

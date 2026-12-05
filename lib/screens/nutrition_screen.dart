@@ -8,6 +8,7 @@ import '../ui/theme.dart';
 import '../data/foods_sa.dart';
 import '../widgets/common.dart';
 import '../widgets/food_picker.dart';
+import 'food_photo_screen.dart';
 
 const dayTypesAr = {'normal': 'عادي', 'big': 'كبير', 'low': 'شهية قليلة'};
 
@@ -291,9 +292,21 @@ class _NutritionScreenState extends State<NutritionScreen> {
                   ]),
                 const SizedBox(height: 6),
               ],
-            FilledButton.icon(
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('أضف أكلة (كبسة، شاورما، تميس...)'),
+            const SizedBox(height: 4),
+            BigButton(
+              label: 'صوّر أكلك واحسب السعرات',
+              icon: Icons.photo_camera_rounded,
+              onPressed: () async {
+                await Navigator.of(context).push(MaterialPageRoute(
+                    fullscreenDialog: true, builder: (_) => FoodPhotoScreen(db: widget.db, date: date)));
+                _loadDay();
+              },
+            ),
+            const SizedBox(height: 10),
+            BigButton(
+              label: 'اختر من الأكلات السعودية',
+              icon: Icons.search_rounded,
+              secondary: true,
               onPressed: () async {
                 await showFoodPicker(context, widget.db, date);
                 _loadDay();
@@ -305,7 +318,10 @@ class _NutritionScreenState extends State<NutritionScreen> {
             Wrap(spacing: 6, runSpacing: 6, children: [
               for (final f in quickProtein)
                 ActionChip(
-                  avatar: Icon(Icons.bolt_rounded, size: 16, color: c.accent),
+                  backgroundColor: c.cardStrong,
+                  elevation: 0,
+                  pressElevation: 0,
+                  avatar: Icon(Icons.bolt_rounded, size: 18, color: c.accent),
                   label: Text('${f.name} +${f.protein}غ'),
                   onPressed: () async {
                     await widget.db.addFood(date, '${f.name} (${f.portion})', 1, f.kcal, f.protein, guessMeal());

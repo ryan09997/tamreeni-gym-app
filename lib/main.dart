@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/errors.dart';
@@ -47,6 +48,7 @@ class GymApp extends StatelessWidget {
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: themeMode,
+      scrollBehavior: const SmoothScroll(),
       home: HomeShell(db: db),
     );
   }
@@ -59,8 +61,16 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMixin {
   int _tab = 0;
+  late final AnimationController _fade =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 220), value: 1);
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -72,12 +82,24 @@ class _HomeShellState extends State<HomeShell> {
       MoreScreen(db: widget.db),
     ];
     return Scaffold(
-      body: SafeArea(child: Constrained(child: IndexedStack(index: _tab, children: pages))),
+      body: SafeArea(
+        bottom: false,
+        child: Constrained(
+          child: FadeTransition(
+            opacity: CurvedAnimation(parent: _fade, curve: Curves.easeOut),
+            child: IndexedStack(index: _tab, children: pages),
+          ),
+        ),
+      ),
       bottomNavigationBar: DecoratedBox(
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: context.c.hairline))),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: context.c.hairline, width: 0.6))),
         child: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) {
+          if (i != _tab) HapticFeedback.selectionClick();
+          setState(() => _tab = i);
+          _fade.forward(from: 0.3);
+        },
         destinations: const [
           NavigationDestination(
               icon: Icon(Icons.fitness_center_outlined), selectedIcon: Icon(Icons.fitness_center), label: 'تمرين اليوم'),

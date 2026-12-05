@@ -16,6 +16,7 @@ import 'hiit_screen.dart';
 import '../ui/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/pain_sheet.dart';
+import '../widgets/rings.dart';
 import 'plan_editor_screen.dart';
 import 'session_screen.dart';
 import 'warmup_screen.dart';
@@ -38,6 +39,7 @@ class _TodayScreenState extends State<TodayScreen> {
   final Map<String, List<WorkoutLog>> _previous = {};
   final Map<String, String> _hints = {};
   int? _todaySteps;
+  int _proteinToday = 0, _proteinTarget = 150, _weekDone = 0;
   WorkoutSession? _session;
   int _week = 1;
   bool _loading = true;
@@ -57,6 +59,7 @@ class _TodayScreenState extends State<TodayScreen> {
   Future<void> _init() async {
     final p = await widget.db.profile();
     _week = planWeek(parseYmd(p.startDate), DateTime.now());
+    _proteinTarget = proteinTargetForWeek(_week, p.goalProteinG);
     _all = {for (final e in await widget.db.allExercises()) e.id: e};
     _loadSteps();
     _painSub = widget.db.watchActivePain().listen((l) {
@@ -71,7 +74,26 @@ class _TodayScreenState extends State<TodayScreen> {
     });
   }
 
+  Future<void> _loadRings() async {
+    final n = await widget.db.nutritionFor(_today);
+    final now = DateTime.now();
+    // بداية الأسبوع: الأحد
+    final start = ymd(DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday % 7)));
+    final done = (await widget.db.allSessions())
+        .where((x) => x.date.compareTo(start) >= 0 && x.durationMin != null)
+        .map((x) => x.date)
+        .toSet()
+        .length;
+    if (mounted) {
+      setState(() {
+        _proteinToday = n?.proteinG ?? 0;
+        _weekDone = done;
+      });
+    }
+  }
+
   Future<void> _loadSteps() async {
+    _loadRings();
     final synced = await StepsService.sync(widget.db, days: 3);
     final rows = await widget.db.watchStepsSince(_today).first;
     if (mounted) setState(() => _todaySteps = synced ?? rows.where((r) => r.date == _today).firstOrNull?.steps);
@@ -199,85 +221,114 @@ class _TodayScreenState extends State<TodayScreen> {
               label: Text('عندي ألم', style: TextStyle(color: _pain.isEmpty ? c.inkMuted : c.peachInk)),
             ),
           ),
-          // البطاقة الرئيسية
+          // الحلقات: الخطوات والبروتين وجلسات الأسبوع
           SectionCard(
-            tone: Tone.accent,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(
-                  child: BigNumber(
-                    label: 'الأسبوع $cycleWeek من 8',
-                    value: day?.title ?? (isRestDay ? 'يوم راحة' : 'اختر جلسة'),
-                    color: c.ink,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Icon(day == null ? Icons.self_improvement : Icons.fitness_center, size: 32, color: c.accent),
-              ]),
-              const SizedBox(height: 6),
-              Text(phaseLabel(_week), style: context.t.bodyMedium?.copyWith(color: c.inkMuted)),
-              const SizedBox(height: 12),
-              Dots(done: cycleWeek, total: 8, size: 12),
-              const SizedBox(height: 14),
-              Row(children: [
-                Expanded(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () async {
-                      await showStepsSheet(context, widget.db, stepsTargetForWeek(_week));
-                      _loadSteps();
-                    },
-                    child: Row(children: [
-                      StatTile(
-                        icon: Icons.directions_walk,
-                        value: _todaySteps == null ? '${stepsTargetForWeek(_week)}' : '$_todaySteps',
-                        label: _todaySteps == null ? 'هدف الخطوات · اضغط' : 'من ${stepsTargetForWeek(_week)} خطوة',
-                      ),
-                    ]),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                StatTile(
-                    icon: Icons.timer_outlined,
-                    value: day == null ? 'مشي' : '~$minutes دقيقة',
-                    label: day == null ? '30–40 دقيقة' : '${items.length} حركات'),
-              ]),
-              if (day != null) ...[
-                const SizedBox(height: 16),
-                if (done)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Row(children: [
-                      Icon(Icons.verified_rounded, color: c.accent, size: 20),
-                      const SizedBox(width: 6),
-                      const Expanded(child: Text('أنجزت هذه الجلسة اليوم. أحسنت!')),
-                    ]),
-                  ),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-                    onPressed: _startSession,
-                    icon: const Icon(Icons.play_arrow_rounded, size: 26),
-                    label: Text(done ? 'تمرّن مرة أخرى' : (_session != null ? 'أكمل التمرين' : 'ابدأ التمرين')),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-                    onPressed: _startWarmup,
-                    icon: const Icon(Icons.local_fire_department_outlined),
-                    label: const Text('ابدأ بالإحماء الموجّه · 5 دقائق'),
-                  ),
-                ),
-              ],
+            onTap: () async {
+              await showStepsSheet(context, widget.db, stepsTargetForWeek(_week));
+              _loadSteps();
+            },
+            child: RingsCard(rings: [
+              RingData(
+                value: (_todaySteps ?? 0) / stepsTargetForWeek(_week),
+                color: c.ringMove,
+                icon: Icons.directions_walk_rounded,
+                label: 'الخطوات',
+                text: '${_todaySteps ?? 0} / ${stepsTargetForWeek(_week)}',
+              ),
+              RingData(
+                value: _proteinToday / _proteinTarget,
+                color: c.ringExercise,
+                icon: Icons.egg_alt_rounded,
+                label: 'البروتين',
+                text: '$_proteinToday / $_proteinTarget غ',
+              ),
+              RingData(
+                value: _days.isEmpty ? 0 : _weekDone / _days.length,
+                color: c.ringStand,
+                icon: Icons.fitness_center_rounded,
+                label: 'تمارين الأسبوع',
+                text: '$_weekDone / ${_days.length}',
+              ),
             ]),
+          ),
+          // بطاقة التمرين الرئيسية
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(26),
+                gradient: LinearGradient(
+                  begin: AlignmentDirectional.topStart,
+                  end: AlignmentDirectional.bottomEnd,
+                  colors: day == null
+                      ? const [Color(0xFF3A3A3C), Color(0xFF1C1C1E)]
+                      : const [Color(0xFF0A84FF), Color(0xFF5E2BFF)],
+                ),
+              ),
+              child: DefaultTextStyle.merge(
+                style: const TextStyle(color: Colors.white),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(
+                      child: Text('الأسبوع $cycleWeek من 8 · ${phaseLabel(_week)}',
+                          maxLines: 2,
+                          style: context.t.labelMedium?.copyWith(color: Colors.white.withValues(alpha: 0.8))),
+                    ),
+                    Icon(day == null ? Icons.self_improvement_rounded : Icons.fitness_center_rounded,
+                        size: 28, color: Colors.white),
+                  ]),
+                  const SizedBox(height: 6),
+                  Text(day?.title ?? (isRestDay ? 'يوم راحة' : 'اختر جلسة'),
+                      style: context.t.displaySmall?.copyWith(color: Colors.white)),
+                  const SizedBox(height: 4),
+                  Text(
+                    day == null
+                        ? 'مشي 30–40 دقيقة بوتيرة مريحة'
+                        : '~$minutes دقيقة · ${items.length} حركات${done ? ' · أنجزتها اليوم ✓' : ''}',
+                    style: context.t.bodyLarge?.copyWith(color: Colors.white.withValues(alpha: 0.9)),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: List.generate(
+                      8,
+                      (i) => Expanded(
+                        child: Container(
+                          height: 6,
+                          margin: const EdgeInsetsDirectional.only(end: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: i < cycleWeek ? 0.95 : 0.25),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (day != null) ...[
+                    const SizedBox(height: 18),
+                    BigButton(
+                      label: done ? 'تمرّن مرة أخرى' : (_session != null ? 'أكمل التمرين' : 'ابدأ التمرين'),
+                      icon: Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      foreground: const Color(0xFF1D1D1F),
+                      onPressed: _startSession,
+                    ),
+                    const SizedBox(height: 10),
+                    BigButton(
+                      label: 'إحماء موجّه أولًا · 5 دقائق',
+                      icon: Icons.local_fire_department_rounded,
+                      color: Colors.white.withValues(alpha: 0.18),
+                      foreground: Colors.white,
+                      onPressed: _startWarmup,
+                    ),
+                  ],
+                ]),
+              ),
+            ),
           ),
           // اختيار اليوم
           SizedBox(
-            height: 52,
+            height: 64,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -306,35 +357,36 @@ class _TodayScreenState extends State<TodayScreen> {
                   ? 'حركات هذا اليوم لا تضغط على هذه المنطقة. تمرّن بهدوء وتوقف عند أي ألم.'
                   : 'بدّلنا أو أوقفنا $replaced من حركات هذا اليوم حتى تتعافى. الخطة الأصلية لم تتغير.'),
             ),
-          if (day == null)
-            const SectionCard(
-              title: 'خذها بهدوء اليوم',
-              child: Text('مشي 30–40 دقيقة بوتيرة مريحة، أو راحة تامة. وإن أردت التمرين اليوم فاختر جلسة من الأعلى.'),
-            ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
-              icon: const Icon(Icons.timer_outlined),
-              label: const Text('مؤقت HIIT / تاباتا'),
-              onPressed: () => Navigator.of(context)
-                  .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => HiitScreen(db: widget.db))),
-            ),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: Row(children: [
+              Expanded(
+                child: ActionTile(
+                  icon: Icons.bolt_rounded,
+                  title: 'مؤقت HIIT',
+                  subtitle: 'تاباتا وفترات',
+                  color: c.ringMove,
+                  onTap: () => Navigator.of(context)
+                      .push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => HiitScreen(db: widget.db))),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ActionTile(
+                  icon: Icons.edit_calendar_rounded,
+                  title: 'جدولي',
+                  subtitle: 'عدّل أو أنشئ خطة',
+                  color: const Color(0xFFFF9500),
+                  onTap: _openEditor,
+                ),
+              ),
+            ]),
           ),
           if (day == null)
             const SizedBox.shrink()
           else ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 8, 2),
-              child: Row(children: [
-                Expanded(child: Text('حركات الجلسة', style: context.t.titleMedium)),
-                TextButton.icon(
-                  onPressed: _openEditor,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('عدّل الخطة'),
-                ),
-              ]),
-            ),
+            GroupLabel('حركات الجلسة',
+                trailing: TextButton(onPressed: _openEditor, child: const Text('تعديل'))),
             if (items.isEmpty)
               SectionCard(
                 child: Text('لا حركات في هذا اليوم بعد. اضغط "عدّل الخطة" لإضافة حركات.',
@@ -361,21 +413,20 @@ class _TodayScreenState extends State<TodayScreen> {
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 5, 16, 5),
       decoration: BoxDecoration(
-        color: r.replaced ? c.peachTint.withValues(alpha: 0.45) : c.card,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: c.hairline),
+        color: r.replaced ? c.peachTint : c.card,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(20),
           onTap: () => showExerciseSheet(context, widget.db, ex),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
             child: Row(children: [
               Opacity(
                 opacity: muted ? 0.35 : 1,
-                child: ExerciseThumb(imageKey: ex.imageKey, animKey: ex.animKey, size: 64),
+                child: ExerciseThumb(imageKey: ex.imageKey, animKey: ex.animKey, size: 72),
               ),
               const SizedBox(width: 12),
               Expanded(

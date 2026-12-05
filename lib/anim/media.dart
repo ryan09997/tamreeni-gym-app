@@ -18,8 +18,12 @@ class ExerciseMedia extends StatefulWidget {
     required this.animKey,
     this.height = 200,
     this.playing = true,
-    this.radius = 18,
+    this.radius = 22,
+    this.onVideo,
   });
+
+  /// إن أُعطي: يظهر زر تشغيل فوق الصورة يفتح مقطع الشرح.
+  final VoidCallback? onVideo;
 
   @override
   State<ExerciseMedia> createState() => _ExerciseMediaState();
@@ -44,7 +48,7 @@ class _ExerciseMediaState extends State<ExerciseMedia> {
   void _sync() {
     _t?.cancel();
     if (widget.playing && widget.imageKey.isNotEmpty) {
-      _t = Timer.periodic(const Duration(milliseconds: 1100), (_) {
+      _t = Timer.periodic(const Duration(milliseconds: 1300), (_) {
         if (mounted) setState(() => _frame = 1 - _frame);
       });
     }
@@ -82,18 +86,32 @@ class _ExerciseMediaState extends State<ExerciseMedia> {
         color: c.card,
         child: Stack(fit: StackFit.expand, children: [
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 350),
+            duration: const Duration(milliseconds: 550),
+            switchInCurve: Curves.easeInOut,
+            switchOutCurve: Curves.easeInOut,
             child: img(_frame),
           ),
-          if (widget.height >= 120)
+          if (widget.onVideo != null)
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(onTap: widget.onVideo),
+              ),
+            ),
+          if (widget.onVideo != null)
             PositionedDirectional(
-              bottom: 8,
-              start: 8,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
-                child: Text(_frame == 0 ? 'البداية' : 'النهاية',
-                    style: const TextStyle(color: Colors.white, fontSize: 11)),
+              bottom: 12,
+              start: 12,
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(10, 7, 14, 7),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.62), borderRadius: BorderRadius.circular(20)),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 22),
+                    SizedBox(width: 6),
+                    Text('شاهد الفيديو', style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
+                  ]),
+                ),
               ),
             ),
         ]),

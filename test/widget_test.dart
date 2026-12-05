@@ -24,7 +24,6 @@ void main() {
       await tester.pump();
     }
     expect(find.textContaining('بياناتي وأرقامي'), findsOneWidget);
-    expect(find.text('التمرين'), findsOneWidget);
 
     await tester.tap(find.text('الحركات').last);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
