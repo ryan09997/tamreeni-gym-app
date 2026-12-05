@@ -1,0 +1,9 @@
+.dart_tool/
+build/
+*.g.dart
+android/
+windows/
+ios/
+linux/
+macos/
+web/
