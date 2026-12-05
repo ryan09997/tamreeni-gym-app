@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,6 +17,7 @@ import '../data/backup.dart';
 import '../data/db.dart';
 import '../logic/calc.dart';
 import '../logic/dates.dart';
+import '../sync/lan_sync.dart';
 import '../sync/sync_service.dart';
 import '../ui/theme.dart';
 import '../widgets/common.dart';
@@ -95,8 +97,11 @@ class MoreScreen extends StatelessWidget {
               child: _RemindersPanel(db: db),
             ),
             SectionCard(
-              title: 'المزامنة بين الجوال والكمبيوتر',
-              child: _SyncPanel(db: db),
+              title: 'ربط الجوال والكمبيوتر',
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _LanPanel(db: db),
+                FoldCardInline(title: 'متقدم: مزامنة عبر الإنترنت (Supabase)', child: _SyncPanel(db: db)),
+              ]),
             ),
             SectionCard(
               title: 'نسخة احتياطية',
@@ -129,7 +134,7 @@ class MoreScreen extends StatelessWidget {
             const _ErrorLogCard(),
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Text('تمريني · النسخة 0.5.0', textAlign: TextAlign.center, style: context.t.bodySmall),
+              child: Text('تمريني · النسخة 0.6.0', textAlign: TextAlign.center, style: context.t.bodySmall),
             ),
           ],
         );
@@ -497,5 +502,134 @@ class _RemindersPanelState extends State<_RemindersPanel> {
         },
       ),
     ]);
+  }
+}
+
+/// الربط السهل: رمز قصير على نفس الواي فاي.
+class _LanPanel extends StatelessWidget {
+  final AppDb db;
+  const _LanPanel({required this.db});
+
+  Future<void> _host(BuildContext context) async {
+    final host = LanHost(db);
+    try {
+      await host.start();
+    } catch (e) {
+      if (context.mounted) toast(context, e is LanSyncException ? e.message : 'تعذّر فتح الربط: $e');
+      return;
+    }
+    if (!context.mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      isDismissible: true,
+      builder: (ctx) => _HostSheet(host: host),
+    );
+    await host.stop();
+  }
+
+  Future<void> _join(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('اكتب رمز الجهاز الثاني'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.center,
+          keyboardType: TextInputType.phone,
+          style: ctx.t.headlineSmall,
+          decoration: const InputDecoration(hintText: '105-4821'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('اربط')),
+        ],
+      ),
+    );
+    if (code == null || code.trim().isEmpty || !context.mounted) return;
+    toast(context, 'أربط الحين…');
+    try {
+      final n = await lanJoin(db, code);
+      if (context.mounted) toast(context, 'تم الربط ✓ وصلني $n تحديث، والجهاز الثاني أخذ بياناتي.');
+    } catch (e) {
+      if (context.mounted) toast(context, e is LanSyncException ? e.message : 'تعذّر الربط: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('خلّ الجوال والكمبيوتر على نفس الواي فاي. افتح "اعرض الرمز" في جهاز، واكتب الرمز في الثاني. '
+            'كل البيانات تنتقل بالاتجاهين والأحدث يفوز. بدون حسابات ولا إنترنت.'),
+        const SizedBox(height: 12),
+        BigButton(label: 'اعرض رمز الربط', icon: Icons.qr_code_rounded, onPressed: () => _host(context)),
+        const SizedBox(height: 10),
+        BigButton(
+            label: 'اكتب رمز الجهاز الثاني', icon: Icons.keyboard_rounded, secondary: true, onPressed: () => _join(context)),
+        const SizedBox(height: 6),
+        Text('نصيحة: اعرض الرمز من الجوال واكتبه في الكمبيوتر. لو ويندوز سألك عن الجدار الناري اختر "سماح".',
+            style: context.t.bodySmall),
+      ]);
+}
+
+class _HostSheet extends StatefulWidget {
+  final LanHost host;
+  const _HostSheet({required this.host});
+  @override
+  State<_HostSheet> createState() => _HostSheetState();
+}
+
+class _HostSheetState extends State<_HostSheet> {
+  int? _got;
+  StreamSubscription<int>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = widget.host.onSynced.listen((n) {
+      if (mounted) setState(() => _got = n);
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(_got == null ? 'اكتب هذا الرمز في الجهاز الثاني' : 'تم الربط ✓', style: context.t.titleLarge),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 22),
+            decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(24)),
+            child: Text(
+              _got == null ? widget.host.code : 'وصلني $_got تحديث',
+              textAlign: TextAlign.center,
+              textDirection: TextDirection.ltr,
+              style: context.t.displayMedium?.copyWith(color: _got == null ? c.accent : c.ringExercise),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _got == null
+                ? 'خلّ هذي الشاشة مفتوحة. عنوان الجهاز: ${widget.host.ip}'
+                : 'البيانات صارت نفسها في الجهازين.',
+            textAlign: TextAlign.center,
+            style: context.t.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          BigButton(label: _got == null ? 'إلغاء' : 'تمام', secondary: _got == null, onPressed: () => Navigator.pop(context)),
+        ]),
+      ),
+    );
   }
 }

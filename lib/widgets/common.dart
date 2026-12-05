@@ -582,3 +582,52 @@ class FoldCardInline extends StatelessWidget {
         ),
       );
 }
+
+/// خطوات الأداء مرقّمة وواضحة (تظهر داخل الجلسة تحت المقطع).
+class StepsCard extends StatelessWidget {
+  final Exercise exercise;
+  const StepsCard({super.key, required this.exercise});
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final steps = exercise.steps.split('\n').where((s) => s.trim().isNotEmpty).toList();
+    final mistakes = exercise.mistakes.split('\n').where((s) => s.trim().isNotEmpty).toList();
+    if (steps.isEmpty && exercise.cues.trim().isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(20)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('كيف تسويها', style: context.t.titleSmall),
+        const SizedBox(height: 8),
+        if (steps.isEmpty)
+          Text(exercise.cues)
+        else
+          for (final (i, st) in steps.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  width: 26,
+                  height: 26,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle),
+                  child: Text('${i + 1}',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(st, style: context.t.bodyLarge)),
+              ]),
+            ),
+        if (mistakes.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.warning_amber_rounded, size: 20, color: c.peachInk),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text('انتبه: ${mistakes.first}', style: context.t.bodyMedium?.copyWith(color: c.peachInk))),
+          ]),
+        ],
+      ]),
+    );
+  }
+}

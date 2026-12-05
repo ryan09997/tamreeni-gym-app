@@ -270,7 +270,7 @@ class _SessionScreenState extends State<SessionScreen> {
             ),
             for (final e in options)
               ListTile(
-                leading: ExerciseThumb(imageKey: e.imageKey, animKey: e.animKey, size: 44),
+                leading: ExerciseThumb.of(e, size: 44),
                 title: Text(e.name),
                 subtitle: Text(e.muscleGroup),
                 onTap: () => Navigator.pop(ctx, e),
@@ -443,11 +443,13 @@ class _SessionScreenState extends State<SessionScreen> {
             textAlign: TextAlign.center,
             style: context.t.bodySmall,
           ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
+        StepsCard(exercise: _cur),
+        const SizedBox(height: 4),
         Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
           TextButton.icon(
             icon: const Icon(Icons.menu_book_outlined, size: 18),
-            label: const Text('الشرح'),
+            label: const Text('الشرح الكامل'),
             onPressed: () => showExerciseSheet(context, widget.db, _cur),
           ),
           TextButton.icon(

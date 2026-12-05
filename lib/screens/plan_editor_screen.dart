@@ -417,7 +417,7 @@ class _PlanEditorScreenState extends State<PlanEditorScreen> {
                               ),
                               child: ListTile(
                                 contentPadding: const EdgeInsetsDirectional.only(start: 8, end: 4),
-                                leading: ExerciseThumb(imageKey: ex.imageKey, animKey: ex.animKey, size: 48),
+                                leading: ExerciseThumb.of(ex, size: 48),
                                 title: Text(ex.name, style: context.t.titleSmall),
                                 subtitle: Text('$target · راحة ${pe.restSec} ث'),
                                 onTap: () => _editTargets(pe, ex),

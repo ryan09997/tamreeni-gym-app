@@ -225,10 +225,10 @@ class _HiitScreenState extends State<HiitScreen> {
       const SizedBox(height: 8),
       Text('الجولة $_round من $_rounds', style: context.t.titleMedium),
       const SizedBox(height: 8),
-      if (ex != null)
+      if ((working || _p == _P.countdown ? ex : next) case final shown?)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: ExerciseVideo(exercise: ex, height: 220, playing: working),
+          child: ExerciseVideo(exercise: shown, height: 280),
         ),
       const SizedBox(height: 8),
       Text(

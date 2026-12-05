@@ -200,7 +200,7 @@ class _ExerciseRow extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(children: [
-          ExerciseThumb(imageKey: e.imageKey, animKey: e.animKey, size: 56),
+          ExerciseThumb.of(e, size: 56),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -250,7 +250,7 @@ Future<Exercise?> pickExercise(BuildContext context, AppDb db, {required String 
                   itemBuilder: (_, i) {
                     final e = items[i];
                     return ListTile(
-                      leading: ExerciseThumb(imageKey: e.imageKey, animKey: e.animKey, size: 44),
+                      leading: ExerciseThumb.of(e, size: 44),
                       title: Text(e.name),
                       subtitle: Text('${e.muscleGroup} · ${equipmentAr[e.equipment] ?? ''}'),
                       onTap: () => Navigator.pop(ctx, e),

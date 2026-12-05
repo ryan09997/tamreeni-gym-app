@@ -337,6 +337,7 @@ class _TodayScreenState extends State<TodayScreen> {
                         padding: const EdgeInsetsDirectional.only(end: 8),
                         child: ChoiceChip(
                           showCheckmark: false,
+                          backgroundColor: context.c.card,
                           label: Text('${weekdayNamesAr[d.weekday]} · ${d.title}'),
                           selected: _selectedId == d.id,
                           onSelected: (_) {
@@ -426,7 +427,7 @@ class _TodayScreenState extends State<TodayScreen> {
             child: Row(children: [
               Opacity(
                 opacity: muted ? 0.35 : 1,
-                child: ExerciseThumb(imageKey: ex.imageKey, animKey: ex.animKey, size: 72),
+                child: ExerciseThumb.of(ex, size: 72),
               ),
               const SizedBox(width: 12),
               Expanded(

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gym_app/core/food_ai.dart';
 import 'package:gym_app/core/video.dart';
 import 'package:gym_app/data/db.dart';
+import 'package:gym_app/sync/lan_sync.dart';
 
 void main() {
   test('يقرأ رد Gemini بصيغة JSON', () {
@@ -65,5 +66,31 @@ void main() {
     expect(youtubeIdFromUrl('https://m.youtube.com/watch?v=J4b0uRf-n6I&pp=x'), 'J4b0uRf-n6I');
     expect(youtubeIdFromUrl('hello'), isNull);
     await db.close();
+  });
+
+  test('رمز الربط المحلي يُقرأ صح', () {
+    expect(parseCode('105-4821', '192.168.1.7'), ('192.168.1.105', '4821'));
+    expect(parseCode(' 10.0.0.5-1234 ', null), ('10.0.0.5', '1234'));
+    expect(parseCode('105-48', '192.168.1.7'), isNull);
+    expect(parseCode('105-4821', null), isNull);
+  });
+
+  test('الربط المحلي ينقل البيانات بالاتجاهين', () async {
+    final a = AppDb(NativeDatabase.memory());
+    final b = AppDb(NativeDatabase.memory());
+    await a.saveSteps('2026-12-01', 7000, 'manual');
+    await b.saveSteps('2026-12-02', 5000, 'manual');
+    final host = LanHost(a);
+    await host.start().catchError((_) {});
+    if (host.ip == null) return; // بيئة بلا شبكة
+    final n = await lanJoin(b, '127.0.0.1-${host.pin}'.replaceFirst('127.0.0.1', host.ip!));
+    expect(n, greaterThan(0));
+    final sa = (await a.watchStepsSince('2026-12-01').first).map((r) => r.date).toSet();
+    final sb = (await b.watchStepsSince('2026-12-01').first).map((r) => r.date).toSet();
+    expect(sa, containsAll(['2026-12-01', '2026-12-02']));
+    expect(sb, containsAll(['2026-12-01', '2026-12-02']));
+    await host.stop();
+    await a.close();
+    await b.close();
   });
 }

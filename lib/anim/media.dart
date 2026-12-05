@@ -4,6 +4,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/video.dart';
+import '../data/db.dart';
 import '../ui/theme.dart';
 import 'figure.dart';
 
@@ -120,26 +122,39 @@ class _ExerciseMediaState extends State<ExerciseMedia> {
   }
 }
 
-/// صورة مصغّرة ثابتة (للقوائم).
+/// رابط صورة مصغّرة من مقطع يوتيوب (لقطة حقيقية من الحركة).
+String ytThumb(String id) => 'https://i.ytimg.com/vi/$id/hqdefault.jpg';
+
+/// صورة مصغّرة ثابتة (للقوائم): صورة الحركة، أو لقطة من مقطعها، أو الرسم.
 class ExerciseThumb extends StatelessWidget {
   final String imageKey, animKey;
+  final String? videoId;
   final double size;
-  const ExerciseThumb({super.key, required this.imageKey, required this.animKey, this.size = 64});
+  const ExerciseThumb({super.key, required this.imageKey, required this.animKey, this.videoId, this.size = 64});
+  ExerciseThumb.of(Exercise e, {super.key, this.size = 64})
+      : imageKey = e.imageKey,
+        animKey = e.animKey,
+        videoId = videoIdFor(e);
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    Widget figure() => ExerciseFigure(animKey: animKey, size: size, playing: false);
     return ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: Container(
         width: size,
         height: size,
-        color: c.canvas,
-        child: imageKey.isEmpty
-            ? ExerciseFigure(animKey: animKey, size: size, playing: false)
-            : Image.asset('assets/ex/${imageKey}_1.jpg',
-                fit: BoxFit.cover,
-                cacheWidth: (size * 3).round(),
-                errorBuilder: (_, __, ___) => ExerciseFigure(animKey: animKey, size: size, playing: false)),
+        color: c.cardStrong,
+        child: imageKey.isNotEmpty
+            ? Image.asset('assets/ex/${imageKey}_1.jpg',
+                fit: BoxFit.cover, cacheWidth: (size * 3).round(), errorBuilder: (_, __, ___) => figure())
+            : videoId != null
+                ? Image.network(ytThumb(videoId!),
+                    fit: BoxFit.cover,
+                    cacheWidth: (size * 4).round(),
+                    errorBuilder: (_, __, ___) => figure())
+                : figure(),
       ),
     );
   }

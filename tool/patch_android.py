@@ -52,6 +52,17 @@ if 'ACTION_SHOW_PERMISSIONS_RATIONALE' not in m:
         <intent>
             <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
         </intent>''', 1)
+# الإنترنت: ملف AndroidManifest الرئيسي من flutter create لا يضيفها لنسخة الإصدار،
+# وبدونها لا تشتغل مقاطع يوتيوب ولا تصوير الأكل ولا صور المقاطع.
+if 'android.permission.INTERNET' not in m:
+    m = m.replace('\n    <application', '''
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <application''', 1)
+# الربط المحلي بين الجوال والكمبيوتر يستخدم http على الشبكة المنزلية
+if 'usesCleartextTraffic' not in m:
+    m = m.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
 open(man_p, 'w', encoding='utf-8').write(m)
 
 # MainActivity -> FlutterFragmentActivity
