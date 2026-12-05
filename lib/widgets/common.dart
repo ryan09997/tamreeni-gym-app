@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../anim/body_map.dart';
-import '../anim/media.dart';
+import '../anim/exercise_video.dart';
 import '../core/video.dart';
 import '../data/library.dart';
 import '../data/db.dart';
@@ -407,12 +407,12 @@ Future<void> showExerciseSheet(BuildContext context, AppDb db, Exercise e) {
           controller: scroll,
           padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(ctx).viewInsets.bottom),
           children: [
-            ExerciseMedia(
-                imageKey: e.imageKey, animKey: e.animKey, height: 240, onVideo: () => openExerciseVideo(e)),
+            ExerciseVideo(exercise: e, height: 240),
             const SizedBox(height: 12),
             BigButton(
-              label: 'شاهد طريقة الأداء بالفيديو',
+              label: inAppVideoSupported ? 'افتح المقطع في يوتيوب بالصوت' : 'شاهد طريقة الأداء بالفيديو',
               icon: Icons.play_circle_fill_rounded,
+              secondary: inAppVideoSupported,
               onPressed: () async {
                 final ok = await openExerciseVideo(e);
                 if (!ok && ctx.mounted) toast(ctx, 'ما قدرت أفتح يوتيوب. تأكد من الإنترنت.');

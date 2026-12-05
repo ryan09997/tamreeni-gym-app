@@ -52,4 +52,18 @@ void main() {
     expect(videoUriFor(sq).toString(), 'https://youtu.be/abc');
     await db.close();
   });
+
+  test('كل الحركات الـ74 لها مقطع، والروابط تُقرأ صح', () async {
+    final db = AppDb(NativeDatabase.memory());
+    final all = await db.allExercises();
+    for (final e in all.where((e) => !e.isCustom)) {
+      expect(exerciseVideos[e.id], isNotNull, reason: e.id);
+      expect(exerciseVideos[e.id]!.length, 11);
+    }
+    expect(youtubeIdFromUrl('https://www.youtube.com/shorts/X_IGw8U_e38'), 'X_IGw8U_e38');
+    expect(youtubeIdFromUrl('https://youtu.be/KI6fjDqGZh4?t=3'), 'KI6fjDqGZh4');
+    expect(youtubeIdFromUrl('https://m.youtube.com/watch?v=J4b0uRf-n6I&pp=x'), 'J4b0uRf-n6I');
+    expect(youtubeIdFromUrl('hello'), isNull);
+    await db.close();
+  });
 }

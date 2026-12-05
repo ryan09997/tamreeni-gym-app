@@ -4,8 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import '../anim/media.dart';
-import '../core/video.dart';
+import '../anim/exercise_video.dart';
 import '../core/sound.dart';
 import '../data/db.dart';
 import '../logic/dates.dart';
@@ -229,8 +228,7 @@ class _HiitScreenState extends State<HiitScreen> {
       if (ex != null)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: ExerciseMedia(
-              imageKey: ex.imageKey, animKey: ex.animKey, height: 200, playing: working, onVideo: () => openExerciseVideo(ex)),
+          child: ExerciseVideo(exercise: ex, height: 220, playing: working),
         ),
       const SizedBox(height: 8),
       Text(
